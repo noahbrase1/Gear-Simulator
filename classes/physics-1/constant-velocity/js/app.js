@@ -1,8 +1,8 @@
-// Constant Velocity Carts — UI, input, prediction and playback.
+// Constant Velocity Carts — tools, input, stopwatch, prediction and playback.
 (function () {
   'use strict';
   const CV = window.CV;
-  const STORE = 'cv-carts-v2';
+  const STORE = 'cv-carts-v3';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const snap = (v, step) => Math.round(v / step) * step;
@@ -11,76 +11,91 @@
   const f1 = (v) => (Math.abs(v) < 0.05 ? 0 : v).toFixed(1);
   const signed = (v) => (v < 0 ? `−${f2(-v)}` : f2(v));
   const paren = (v) => (v < 0 ? `(−${f2(-v)})` : f2(v)); // a value written after a minus sign
-  const pt = (p) => `(${f2(p.x)}, ${f2(p.y)})`;
-
-  const C30 = Math.cos(Math.PI / 6);
   const SAME_T = 0.005; // arrival times this close count as "the same moment"
+  const C30 = Math.cos(Math.PI / 6);
+
   const PRESETS = [
     {
       name: 'Crossroads',
-      tracks: [{ x: 2, y: 6, angle: 0, length: 16 }, { x: 10, y: 1, angle: 90, length: 10 }],
-      carts: [{ tk: 0, s0: 2, v: 1.5 }, { tk: 1, s0: 1, v: 1 }],
+      tracks: [{ x: 0, y: 4, angle: 0, length: 10 }, { x: 5, y: 0, angle: 90, length: 8 }],
+      carts: [{ tk: 0, s0: 1, v: 1 }, { tk: 1, s0: 2, v: 0.5 }],
     },
     {
       name: 'Near miss',
-      tracks: [{ x: 2, y: 6, angle: 0, length: 16 }, { x: 10, y: 1, angle: 90, length: 10 }],
-      carts: [{ tk: 0, s0: 2, v: 1.5 }, { tk: 1, s0: 1, v: 0.8 }],
+      tracks: [{ x: 0, y: 4, angle: 0, length: 10 }, { x: 5, y: 0, angle: 90, length: 8 }],
+      carts: [{ tk: 0, s0: 1, v: 1 }, { tk: 1, s0: 2, v: 0.4 }],
+    },
+    {
+      name: 'Head-on crash',
+      tracks: [{ x: 0, y: 3, angle: 0, length: 10 }],
+      carts: [{ tk: 0, s0: 1, v: 1 }, { tk: 0, s0: 9, v: -1 }],
+    },
+    {
+      name: 'Catching up',
+      tracks: [{ x: 0, y: 0, angle: 25, length: 10 }],
+      carts: [{ tk: 0, s0: 1, v: 1.5 }, { tk: 0, s0: 4, v: 0.5 }],
     },
     {
       name: 'V-shaped crossing',
-      tracks: [
-        { x: 10 - 10 * C30, y: 2, angle: 30, length: 16 },
-        { x: 10 + 10 * C30, y: 2, angle: 150, length: 16 },
-      ],
-      carts: [{ tk: 0, s0: 2, v: 2 }, { tk: 1, s0: 4, v: 1.5 }],
+      tracks: [{ x: 5 - 6 * C30, y: 1, angle: 30, length: 10 }, { x: 5 + 6 * C30, y: 1, angle: 150, length: 10 }],
+      carts: [{ tk: 0, s0: 2, v: 1 }, { tk: 1, s0: 3, v: 0.75 }],
     },
     {
-      name: 'Head-on, one track',
-      tracks: [{ x: 2, y: 6, angle: 0, length: 16 }],
-      carts: [{ tk: 0, s0: 2, v: 1.5 }, { tk: 0, s0: 10, v: -0.5 }],
+      name: 'Measure speed with photogates',
+      tracks: [{ x: 0, y: 3, angle: 0, length: 10 }],
+      carts: [{ tk: 0, s0: 0.5, v: 1.25 }],
+      gates: [{ tk: 0, s: 2 }, { tk: 0, s: 7 }],
+      tools: { stopwatch: true },
     },
-    {
-      name: 'Catching up on a diagonal',
-      tracks: [{ x: 2, y: 2, angle: 30, length: 16 }],
-      carts: [{ tk: 0, s0: 1, v: 2 }, { tk: 0, s0: 7, v: 0.5 }],
-    },
-    {
-      name: 'Parallel tracks',
-      tracks: [{ x: 2, y: 4, angle: 0, length: 16 }, { x: 2, y: 8, angle: 0, length: 16 }],
-      carts: [{ tk: 0, s0: 1, v: 2 }, { tk: 1, s0: 15, v: -1 }],
-    },
-    { name: 'Empty table', tracks: [{ x: 2, y: 6, angle: 0, length: 16 }], carts: [] },
+    { name: 'Empty bench', tracks: [{ x: 0, y: 3, angle: 0, length: 10 }], carts: [] },
   ];
+
+  const HINTS = {
+    move: 'Drag carts, arrow dots and tracks. Click anything to edit it. Drag the bench to look around.',
+    track: 'Click and drag on the bench to draw a track.',
+    cart: 'Click a track to put a cart on it.',
+    gate: 'Click a track to add a photogate.',
+    delete: 'Click a cart, track or photogate to remove it.',
+  };
 
   let scene = CV.newScene();
   let sim = null;
   const pred = { a: null, b: null, meets: true, tp: '', px: null, py: null, locked: false, showMath: false };
   const st = {
-    t: 0, playing: false, speed: 1, showArrows: true, showMap: false, pauseMeet: true,
-    fullGraph: false, graph: 'x', selected: null, hover: null, editable: true, prediction: pred,
-    view: { cx: 10, cy: 6, k: 40 }, picking: false, hoverWorld: null,
+    t: 0, playing: false, speed: 1, tool: 'move', selected: null, editable: true, prediction: pred,
+    view: { cx: 5, cy: 3, k: 60 }, picking: false, hoverWorld: null, preview: null,
+    strobe: false, meter: { on: false, x1: 0, y1: 1, x2: 2, y2: 1 }, graph: 'x', hover: null, gateTimes: new Map(),
   };
+  const sw = { running: false, elapsed: 0, laps: [] };
+  const panels = { stopwatch: false, graph: false, predict: false };
 
-  const worldCanvas = $('#worldCanvas'), wctx = worldCanvas.getContext('2d');
+  const canvas = $('#world'), ctx = canvas.getContext('2d');
   const graphCanvas = $('#graphCanvas'), gctx = graphCanvas.getContext('2d');
-  let dpr = 1, WW = 0, WH = 0, GW = 0, GH = 0;
-  let drawn = null; // last { cam, shapes }
+  let dpr = 1, W = 0, H = 0, GW = 0, GH = 0;
+
+  const trackById = (id) => CV.trackById(scene, id);
+  const cartById = (id) => scene.carts.find((c) => c.id === id);
+  const gateById = (id) => scene.gates.find((g) => g.id === id);
 
   // ---------- scene ----------
   function loadPreset(p) {
     scene = CV.newScene();
     const tracks = p.tracks.map((t) => CV.addTrack(scene, t));
     for (const c of p.carts) CV.addCart(scene, { trackId: tracks[c.tk].id, s0: c.s0, v: c.v });
+    for (const g of p.gates || []) scene.gates.push({ id: scene.nextId++, trackId: tracks[g.tk].id, s: g.s });
     pred.px = pred.py = null; pred.tp = '';
     resetPrediction();
     st.selected = null;
-    changed(true);
+    resetStopwatch();
+    if (p.tools && p.tools.stopwatch) setPanel('stopwatch', true);
+    changed();
     fit();
+    placeMeter();
   }
 
   function save() {
     try {
-      localStorage.setItem(STORE, JSON.stringify({ scene, display: { showArrows: st.showArrows, showMap: st.showMap, pauseMeet: st.pauseMeet } }));
+      localStorage.setItem(STORE, JSON.stringify({ scene, meter: st.meter, strobe: st.strobe }));
     } catch (_) { /* storage unavailable */ }
   }
   function load() {
@@ -88,18 +103,30 @@
       const d = JSON.parse(localStorage.getItem(STORE));
       if (!d || !d.scene || !Array.isArray(d.scene.tracks)) return false;
       scene = Object.assign(CV.newScene(), d.scene);
-      Object.assign(st, d.display || {});
+      if (!Array.isArray(scene.gates)) scene.gates = [];
+      if (d.meter) st.meter = { ...d.meter };
+      st.strobe = !!d.strobe;
       return true;
     } catch (_) { return false; }
   }
 
-  function changed(structural) {
+  function computeGateTimes() {
+    st.gateTimes = new Map(scene.gates.map((g) => [g.id, CV.gateTimes(scene, sim, g)]));
+  }
+
+  // Call after any change to tracks or carts.
+  function changed() {
+    scene.gates = scene.gates.filter((g) => trackById(g.trackId));
     sim = CV.simulate(scene);
+    computeGateTimes();
     setTime(0);
-    st.playing = false;
-    syncPlay();
-    $('#problems').innerHTML = CV.validate(scene).map((p) => `<div>⚠ ${p}</div>`).join('');
-    if (structural) { renderSetup(); renderPredict(); }
+    setPlaying(false);
+    const problems = CV.validate(scene);
+    $('#warn').classList.toggle('hidden', !problems.length);
+    $('#warn').textContent = problems.length ? '⚠️ ' + problems[0] : '';
+    renderInspector();
+    if (panels.predict) renderPredict();
+    syncTools();
     save();
   }
 
@@ -111,138 +138,261 @@
     sc.value = st.t;
   }
 
-  const trackById = (id) => CV.trackById(scene, id);
-  const cartById = (id) => scene.carts.find((c) => c.id === id);
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => el.classList.add('hidden'), 2200);
+  }
 
-  // ---------- setup panel ----------
-  let refs = { tracks: {}, carts: {} };
-  function numInput(value, step, apply, after) {
-    const i = document.createElement('input');
-    i.type = 'number';
-    i.step = step;
-    i.value = +(+value).toFixed(2);
-    i.onchange = () => {
-      const v = parseFloat(i.value);
-      if (isNaN(v)) { i.value = +(+value).toFixed(2); return; }
-      value = apply(v);
-      i.value = +(+value).toFixed(2);
-      changed(false);
-      if (after) after();
+  // ---------- tools ----------
+  function setTool(tool) {
+    if (!st.editable && (tool === 'track' || tool === 'cart' || tool === 'delete')) { toast('Unlock your prediction to change the setup.'); return; }
+    st.tool = tool;
+    st.preview = null;
+    syncTools();
+  }
+  function syncTools() {
+    document.querySelectorAll('.tool').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tool === st.tool);
+      b.disabled = !st.editable && ['track', 'cart', 'delete'].includes(b.dataset.tool);
+    });
+    document.querySelectorAll('.toggle').forEach((b) => {
+      const k = b.dataset.toggle;
+      b.classList.toggle('on', k === 'meter' ? st.meter.on : k === 'strobe' ? st.strobe : panels[k]);
+    });
+    $('#hint').textContent = !st.editable ? '🔒 Setup locked. Press ▶ to test your prediction!' : st.picking ? '📍 Click where you think they will crash.' : HINTS[st.tool];
+    $('#lockBadge').classList.toggle('hidden', st.editable);
+    canvas.style.cursor = st.picking ? 'crosshair' : st.tool === 'move' ? 'grab' : st.tool === 'delete' ? 'not-allowed' : 'crosshair';
+  }
+  document.querySelectorAll('.tool').forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
+
+  function setPanel(name, on) {
+    panels[name] = on;
+    if (name === 'stopwatch') $('#stopwatch').classList.toggle('hidden', !on);
+    if (name === 'graph') { $('#graphCard').classList.toggle('hidden', !on); if (on) resizeGraph(); }
+    if (name === 'predict') {
+      $('#predictCard').classList.toggle('hidden', !on);
+      if (on) { st.selected = null; renderInspector(); $('#settings').classList.add('hidden'); renderPredict(); }
+      else if (st.picking) { st.picking = false; }
+    }
+    syncTools();
+  }
+  function toggle(name) {
+    if (name === 'meter') { st.meter.on = !st.meter.on; if (st.meter.on) placeMeter(true); save(); syncTools(); return; }
+    if (name === 'strobe') { st.strobe = !st.strobe; save(); syncTools(); return; }
+    setPanel(name, !panels[name]);
+  }
+  document.querySelectorAll('.toggle').forEach((b) => (b.onclick = () => toggle(b.dataset.toggle)));
+  document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => {
+    if (b.dataset.close === 'help') $('#help').classList.add('hidden');
+    else setPanel(b.dataset.close, false);
+  }));
+
+  // Put the meter stick somewhere visible, below the first track.
+  function placeMeter(onlyIfOffscreen) {
+    const cam = CV.camera(st.view, W, H);
+    const a = cam.toPx(st.meter.x1, st.meter.y1), b = cam.toPx(st.meter.x2, st.meter.y2);
+    const visible = [a, b].every((p) => p.x > 90 && p.x < W - 20 && p.y > 20 && p.y < H - 100);
+    if (onlyIfOffscreen && visible) return;
+    const tr = scene.tracks[0];
+    const c = cam.toWorld(W / 2, H * 0.7);
+    const x = tr ? tr.x : c.x - 1, y = tr ? Math.min(tr.y, CV.trackEnd(tr).y) - 1.2 : c.y;
+    st.meter.x1 = round2(x); st.meter.y1 = round2(y); st.meter.x2 = round2(x + 2); st.meter.y2 = round2(y);
+  }
+
+  // ---------- inspector ----------
+  function el(tag, props = {}, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === 'class') e.className = v;
+      else if (k === 'style') e.setAttribute('style', v);
+      else if (k.startsWith('on')) e[k] = v;
+      else e[k] = v;
+    }
+    for (const c of kids) if (c != null) e.append(c);
+    return e;
+  }
+
+  function sliderRow(value, min, max, step, unit, onInput, disabled) {
+    const range = el('input', { type: 'range', min, max, step, value, disabled });
+    const num = el('input', { type: 'number', min, max, step, value: +(+value).toFixed(2), disabled });
+    range.oninput = () => { num.value = range.value; onInput(+range.value, false); };
+    range.onchange = () => onInput(+range.value, true);
+    num.onchange = () => {
+      let v = parseFloat(num.value);
+      if (isNaN(v)) v = value;
+      v = clamp(v, min, max);
+      num.value = v; range.value = v;
+      onInput(v, true);
     };
-    return i;
-  }
-  function delBtn(title, onClick) {
-    const b = document.createElement('button');
-    b.className = 'del';
-    b.textContent = '✕';
-    b.title = title;
-    b.onclick = onClick;
-    return b;
+    return el('div', { class: 'slider-row' }, range, num, el('span', { class: 'unit', textContent: unit }));
   }
 
-  function renderSetup() {
+  let inspectorKey = '';
+  function renderInspector() {
+    const box = $('#inspector');
+    const sel = st.selected;
+    box.innerHTML = '';
+    inspectorKey = '';
+    if (!sel || sel.type === 'meter' || panels.predict) { box.classList.add('hidden'); return; }
     const locked = !st.editable;
-    $('#cartSize').value = String(scene.cartSize);
-    $('#ends').value = scene.ends;
-    for (const id of ['cartSize', 'ends', 'addTrack']) $('#' + id).disabled = locked;
-    $('#addTrack').disabled = locked || scene.tracks.length >= 6;
-    $('#addCart').disabled = locked || !scene.tracks.length || scene.carts.length >= 8;
-    const sel = st.selected;
-    refs = { tracks: {}, carts: {} };
+    box.classList.remove('hidden');
+    $('#settings').classList.add('hidden');
 
-    const tl = $('#trackList');
-    tl.innerHTML = '';
-    for (const tr of scene.tracks) {
-      const row = document.createElement('div');
-      row.className = 'track-row' + (sel && sel.type === 'track' && sel.id === tr.id ? ' selected' : '');
-      const tag = document.createElement('button');
-      tag.className = 'tag';
-      tag.textContent = tr.name;
-      tag.title = `Select track ${tr.name}`;
-      tag.onclick = () => select({ type: 'track', id: tr.id });
-      const x = numInput(tr.x, 0.5, (v) => (tr.x = clamp(v, -100, 100)));
-      const y = numInput(tr.y, 0.5, (v) => (tr.y = clamp(v, -100, 100)));
-      const a = numInput(tr.angle, 5, (v) => (tr.angle = ((((v + 180) % 360) + 360) % 360) - 180));
-      const l = numInput(tr.length, 0.5, (v) => (tr.length = clamp(v, Math.max(1, scene.cartSize), 100)));
-      const del = delBtn(`Remove track ${tr.name} and its carts`, () => {
-        scene.tracks = scene.tracks.filter((o) => o !== tr);
-        scene.carts = scene.carts.filter((c) => c.trackId !== tr.id);
-        st.selected = null;
-        changed(true);
-      });
-      for (const e of [x, y, a, l, del]) e.disabled = locked;
-      row.append(tag, x, y, a, l, del);
-      tl.append(row);
-      refs.tracks[tr.id] = { x, y, a, l };
-    }
-    if (!scene.tracks.length) tl.innerHTML = '<p class="note">No tracks. Add one, or double-click the table.</p>';
-
-    const cl = $('#cartList');
-    cl.innerHTML = '';
-    for (const c of scene.carts) {
-      const row = document.createElement('div');
-      row.className = 'cart-row' + (sel && sel.type === 'cart' && sel.id === c.id ? ' selected' : '');
-      const name = document.createElement('button');
-      name.className = 'swatch';
-      name.style.setProperty('--c', c.color);
-      name.textContent = c.name;
-      name.title = `Select cart ${c.name}`;
-      name.onclick = () => select({ type: 'cart', id: c.id });
-      const track = document.createElement('select');
-      for (const tr of scene.tracks) track.append(new Option(tr.name, tr.id));
-      track.value = c.trackId;
-      track.onchange = () => { c.trackId = +track.value; changed(false); renderPredict(); };
-      const s0 = numInput(c.s0, 0.1, (v) => (c.s0 = clamp(v, 0, 100)), renderPredict);
-      const v = numInput(c.v, 0.1, (val) => (c.v = clamp(val, -50, 50)), renderPredict);
-      const del = delBtn(`Remove cart ${c.name}`, () => {
-        scene.carts = scene.carts.filter((o) => o !== c);
-        st.selected = null;
-        changed(true);
-      });
-      for (const e of [track, s0, v, del]) e.disabled = locked;
-      row.append(name, track, s0, v, del);
-      cl.append(row);
-      refs.carts[c.id] = { s0, v, track };
-    }
-    if (!scene.carts.length) cl.innerHTML = '<p class="note">No carts yet.</p>';
-    $('#lockBadge').classList.toggle('hidden', !locked);
-  }
-
-  function syncRefs() {
-    for (const tr of scene.tracks) {
-      const r = refs.tracks[tr.id];
-      if (r) { r.x.value = +tr.x.toFixed(2); r.y.value = +tr.y.toFixed(2); r.a.value = +tr.angle.toFixed(2); r.l.value = +tr.length.toFixed(2); }
-    }
-    for (const c of scene.carts) {
-      const r = refs.carts[c.id];
-      if (r) { r.s0.value = +c.s0.toFixed(2); r.v.value = +c.v.toFixed(2); r.track.value = c.trackId; }
+    if (sel.type === 'cart') {
+      const c = cartById(sel.id);
+      if (!c) { box.classList.add('hidden'); return; }
+      const tr = trackById(c.trackId);
+      box.append(
+        el('h3', {}, el('span', { class: 'dot', style: `--c:${c.color}` }), `Cart ${c.name}`),
+        el('label', { class: 'field', textContent: 'Velocity' }),
+        sliderRow(c.v, -3, 3, 0.1, 'm/s', (v, done) => { c.v = round2(v); live(done); }, locked),
+        el('label', { class: 'field', textContent: `Starts at (on track ${tr.name})` }),
+        sliderRow(c.s0, 0, tr.length, 0.1, 'm', (v, done) => { c.s0 = round2(clamp(v, scene.cartSize / 2, tr.length - scene.cartSize / 2)); live(done); }, locked),
+        el('label', { class: 'field', textContent: 'Color' }));
+      const sw_ = el('div', { class: 'swatches' });
+      for (const col of CV.COLORS) {
+        const b = el('button', { class: 'swatch' + (c.color === col ? ' sel' : ''), title: col, style: `--c:${col}` });
+        b.onclick = () => { c.color = col; save(); renderInspector(); };
+        sw_.append(b);
+      }
+      box.append(sw_);
+      box.append(el('div', { class: 'inspect-actions' },
+        el('button', { class: 'danger', textContent: 'Remove cart', disabled: locked, onclick: () => removeSel() }),
+        el('button', { textContent: 'Done', onclick: () => { st.selected = null; renderInspector(); } })));
+    } else if (sel.type === 'track') {
+      const tr = trackById(sel.id);
+      if (!tr) { box.classList.add('hidden'); return; }
+      box.append(
+        el('h3', { textContent: `Track ${tr.name}` }),
+        el('label', { class: 'field', textContent: 'Angle' }),
+        sliderRow(tr.angle, -180, 180, 5, '°', (v, done) => { tr.angle = v; live(done); }, locked),
+        el('label', { class: 'field', textContent: 'Length' }),
+        sliderRow(tr.length, 2, 30, 0.5, 'm', (v, done) => {
+          tr.length = v;
+          for (const c of scene.carts) if (c.trackId === tr.id) c.s0 = round2(clamp(c.s0, scene.cartSize / 2, tr.length - scene.cartSize / 2));
+          for (const g of scene.gates) if (g.trackId === tr.id) g.s = Math.min(g.s, tr.length);
+          live(done);
+        }, locked),
+        el('p', { class: 'note', textContent: 'Tip: drag the white dots at the track ends to turn it.' }),
+        el('div', { class: 'inspect-actions' },
+          el('button', { class: 'danger', textContent: 'Remove track', disabled: locked, onclick: () => removeSel() }),
+          el('button', { textContent: 'Done', onclick: () => { st.selected = null; renderInspector(); } })));
+    } else if (sel.type === 'gate') {
+      const g = gateById(sel.id);
+      if (!g) { box.classList.add('hidden'); return; }
+      const tr = trackById(g.trackId);
+      box.append(
+        el('h3', { textContent: '🚦 Photogate' }),
+        el('label', { class: 'field', textContent: `Position on track ${tr.name}` }),
+        sliderRow(g.s, 0, tr.length, 0.1, 'm', (v) => { g.s = round2(v); computeGateTimes(); save(); inspectorKey = ''; }, false),
+        el('label', { class: 'field', textContent: 'Carts timed so far' }),
+        el('ol', { class: 'passes', id: 'passList' }),
+        el('div', { class: 'inspect-actions' },
+          el('button', { class: 'danger', textContent: 'Remove gate', onclick: () => removeSel() }),
+          el('button', { textContent: 'Done', onclick: () => { st.selected = null; renderInspector(); } })));
+      updateInspectorLive();
     }
   }
 
-  function select(sel) { st.selected = sel; renderSetup(); }
-
-  $('#cartSize').onchange = (e) => { scene.cartSize = +e.target.value; changed(true); };
-  $('#ends').onchange = (e) => { scene.ends = e.target.value; changed(true); };
-  $('#addTrack').onclick = () => {
-    const top = scene.tracks.length ? Math.max(...scene.tracks.map((t) => Math.max(t.y, CV.trackEnd(t).y))) : 4;
-    const tr = CV.addTrack(scene, { x: 2, y: snap(top + 2.5, 0.5), angle: 0, length: 16 });
-    st.selected = { type: 'track', id: tr.id };
-    changed(true);
-    fitIfNeeded();
-  };
-  $('#addCart').onclick = () => {
+  // Gate pass list updates as time moves.
+  function updateInspectorLive() {
     const sel = st.selected;
-    const tr = (sel && sel.type === 'track' && trackById(sel.id)) ||
-      (sel && sel.type === 'cart' && cartById(sel.id) && trackById(cartById(sel.id).trackId)) || scene.tracks[0];
-    const h = scene.cartSize / 2;
-    const ss = scene.carts.filter((c) => c.trackId === tr.id).map((c) => c.s0).sort((a, b) => a - b);
-    const pts = [h, ...ss, tr.length - h];
-    let best = tr.length / 2, gap = -1;
-    for (let i = 0; i + 1 < pts.length; i++) if (pts[i + 1] - pts[i] > gap) { gap = pts[i + 1] - pts[i]; best = (pts[i] + pts[i + 1]) / 2; }
-    const c = CV.addCart(scene, { trackId: tr.id, s0: snap(best, 0.5), v: 1 });
-    st.selected = { type: 'cart', id: c.id };
-    changed(true);
+    if (!sel || sel.type !== 'gate') return;
+    const list = document.getElementById('passList');
+    if (!list) return;
+    const passes = (st.gateTimes.get(sel.id) || []).filter((e) => e.t <= st.t + 1e-9);
+    const key = sel.id + ':' + passes.length;
+    if (key === inspectorKey) return;
+    inspectorKey = key;
+    list.innerHTML = passes.length ? '' : '<li style="list-style:none;margin-left:-18px;color:#6b7280">None yet</li>';
+    for (const e of passes) list.append(el('li', { textContent: `Cart ${(cartById(e.id) || {}).name} at ${e.t.toFixed(2)} s` }));
+  }
+
+  // While a slider moves, re-simulate; on release, commit fully.
+  function live(done) {
+    if (done) { changed(); return; }
+    sim = CV.simulate(scene);
+    computeGateTimes();
+    setTime(0);
+  }
+
+  function removeSel() {
+    const s = st.selected;
+    if (!s) return;
+    if (s.type === 'gate') { scene.gates = scene.gates.filter((g) => g.id !== s.id); }
+    else if (!st.editable) return;
+    else if (s.type === 'cart') scene.carts = scene.carts.filter((c) => c.id !== s.id);
+    else if (s.type === 'track') {
+      scene.tracks = scene.tracks.filter((t) => t.id !== s.id);
+      scene.carts = scene.carts.filter((c) => c.trackId !== s.id);
+    }
+    st.selected = null;
+    changed();
+  }
+
+  // ---------- settings ----------
+  $('#settingsBtn').onclick = () => {
+    const box = $('#settings');
+    const show = box.classList.contains('hidden');
+    box.classList.toggle('hidden', !show);
+    if (show) {
+      st.selected = null; renderInspector();
+      if (panels.predict) setPanel('predict', false);
+      $('#cartSize').value = String(scene.cartSize);
+      $('#ends').value = scene.ends;
+      $('#cartSize').disabled = $('#ends').disabled = !st.editable;
+    }
   };
+  $('#cartSize').onchange = (e) => { scene.cartSize = +e.target.value; changed(); };
+  $('#ends').onchange = (e) => { scene.ends = e.target.value; changed(); };
+
+  // ---------- stopwatch (runs on simulation time) ----------
+  const fmtSW = (t) => {
+    const m = Math.floor(t / 60), s = t - m * 60;
+    return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`;
+  };
+  function syncStopwatch() {
+    $('#swDisplay').textContent = fmtSW(sw.elapsed);
+    const go = $('#swStart');
+    go.textContent = sw.running ? 'Stop' : 'Start';
+    go.classList.toggle('running', sw.running);
+  }
+  function resetStopwatch() {
+    sw.running = false; sw.elapsed = 0; sw.laps = [];
+    $('#swLaps').innerHTML = '';
+    syncStopwatch();
+  }
+  $('#swStart').onclick = () => {
+    sw.running = !sw.running;
+    if (sw.running && !st.playing) toast('The stopwatch counts while the carts are moving. Press ▶.');
+    syncStopwatch();
+  };
+  $('#swLap').onclick = () => {
+    sw.laps.push(sw.elapsed);
+    $('#swLaps').append(el('li', { textContent: fmtSW(sw.elapsed) }));
+    $('#swLaps').scrollTop = 1e6;
+  };
+  $('#swReset').onclick = resetStopwatch;
+  (function dragStopwatch() {
+    const box = $('#stopwatch'), grip = box.querySelector('.sw-body');
+    let d = null;
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      const r = box.getBoundingClientRect(), b = $('#bench').getBoundingClientRect();
+      d = { dx: e.clientX - r.left, dy: e.clientY - r.top, b };
+      try { grip.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
+    });
+    grip.addEventListener('pointermove', (e) => {
+      if (!d) return;
+      const x = clamp(e.clientX - d.b.left - d.dx, 0, d.b.width - box.offsetWidth);
+      const y = clamp(e.clientY - d.b.top - d.dy, 0, d.b.height - box.offsetHeight);
+      box.style.left = x + 'px'; box.style.top = y + 'px'; box.style.bottom = 'auto';
+    });
+    grip.addEventListener('pointerup', () => { d = null; });
+  })();
 
   // ---------- prediction ----------
   function resetPrediction() {
@@ -250,7 +400,7 @@
     pred.showMath = false;
     st.editable = true;
     st.picking = false;
-    $('#pickHint').classList.add('hidden');
+    syncTools();
   }
 
   function renderPredict() {
@@ -258,71 +408,44 @@
     body.innerHTML = '';
     const carts = CV.validCarts(scene);
     if (carts.length < 2) {
-      body.innerHTML = '<p class="note">Add at least two carts to make a prediction.</p>';
+      body.append(el('p', { class: 'note', textContent: 'Put at least two carts on the bench to make a prediction.' }));
       return;
     }
-    if (!cartById(pred.a) || !carts.includes(cartById(pred.a))) pred.a = carts[0].id;
-    if (!cartById(pred.b) || pred.b === pred.a || !carts.includes(cartById(pred.b))) pred.b = carts.find((c) => c.id !== pred.a).id;
+    if (!carts.includes(cartById(pred.a))) pred.a = carts[0].id;
+    if (!carts.includes(cartById(pred.b)) || pred.b === pred.a) pred.b = carts.find((c) => c.id !== pred.a).id;
 
     if (!pred.locked) {
       const pick = (val, onChange) => {
-        const s = document.createElement('select');
+        const s = el('select');
         for (const c of carts) s.append(new Option(`Cart ${c.name}`, c.id));
         s.value = val;
         s.onchange = () => onChange(+s.value);
         return s;
       };
-      const row = document.createElement('div');
-      row.className = 'pair';
-      row.append(
+      body.append(el('div', { class: 'pair' },
         pick(pred.a, (v) => { pred.a = v; if (pred.b === v) pred.b = carts.find((c) => c.id !== v).id; renderPredict(); }),
-        Object.assign(document.createElement('span'), { textContent: 'and' }),
-        pick(pred.b, (v) => { pred.b = v; if (pred.a === v) pred.a = carts.find((c) => c.id !== v).id; renderPredict(); }));
-      body.append(row);
-
-      const radios = document.createElement('div');
-      radios.className = 'radios';
+        el('span', { textContent: '&' }),
+        pick(pred.b, (v) => { pred.b = v; if (pred.a === v) pred.a = carts.find((c) => c.id !== v).id; renderPredict(); })));
+      const radios = el('div', { class: 'radios' });
       radios.innerHTML = `
-        <label class="check"><input type="radio" name="meets" value="1" ${pred.meets ? 'checked' : ''}> They will collide</label>
-        <label class="check"><input type="radio" name="meets" value="0" ${pred.meets ? '' : 'checked'}> They won't collide</label>`;
-      radios.querySelectorAll('input').forEach((r) => (r.onchange = () => { pred.meets = r.value === '1'; st.picking = false; renderPredict(); }));
+        <label><input type="radio" name="meets" value="1" ${pred.meets ? 'checked' : ''}> They will crash 💥</label>
+        <label><input type="radio" name="meets" value="0" ${pred.meets ? '' : 'checked'}> They won't crash</label>`;
+      radios.querySelectorAll('input').forEach((r) => (r.onchange = () => { pred.meets = r.value === '1'; st.picking = false; syncTools(); renderPredict(); }));
       body.append(radios);
 
-      const btn = document.createElement('button');
-      btn.className = 'primary wide';
-      btn.textContent = 'Lock in prediction';
+      const btn = el('button', { class: 'primary wide', textContent: 'Lock it in 🔒' });
       const ready = () => !pred.meets || (pred.tp !== '' && isFinite(+pred.tp) && +pred.tp >= 0 && pred.px != null);
-
       if (pred.meets) {
-        const l = document.createElement('label');
-        l.className = 'field';
-        l.textContent = 'When will they collide?';
-        const wrap = document.createElement('span');
-        wrap.className = 'with-unit';
-        const i = document.createElement('input');
-        i.type = 'number'; i.step = 'any'; i.min = '0'; i.value = pred.tp; i.placeholder = '?';
+        const i = el('input', { type: 'number', step: 'any', min: '0', value: pred.tp, placeholder: '?' });
         i.oninput = () => { pred.tp = i.value; btn.disabled = !ready(); };
-        wrap.append(i, Object.assign(document.createElement('span'), { textContent: 's' }));
-        l.append(wrap);
-        body.append(l);
-
-        const where = document.createElement('div');
-        where.className = 'field';
-        where.append('Where will they collide?');
-        const pinRow = document.createElement('div');
-        pinRow.className = 'pin-row';
-        const pinBtn = document.createElement('button');
-        pinBtn.className = 'small' + (st.picking ? ' active' : '');
-        pinBtn.textContent = st.picking ? 'Click the table…' : pred.px == null ? '📍 Place a pin on the table' : '📍 Move pin';
-        pinBtn.onclick = () => {
-          st.picking = !st.picking;
-          $('#pickHint').classList.toggle('hidden', !st.picking);
-          renderPredict();
-        };
-        pinRow.append(pinBtn);
-        if (pred.px != null) pinRow.append(Object.assign(document.createElement('span'), { className: 'pin-coords', textContent: `(${f1(pred.px)}, ${f1(pred.py)}) m` }));
-        where.append(pinRow);
-        body.append(where);
+        body.append(el('label', { class: 'field', textContent: 'When? ⏱️' }), el('div', { class: 'with-unit' }, i, el('span', { class: 'unit', textContent: 'seconds' })));
+        body.append(el('label', { class: 'field', textContent: 'Where? 📍' }));
+        const pinBtn = el('button', {
+          class: 'pin-btn' + (st.picking ? ' active' : ''),
+          textContent: st.picking ? 'Click the bench…' : pred.px == null ? 'Drop a pin on the bench' : 'Move my pin',
+        });
+        pinBtn.onclick = () => { st.picking = !st.picking; syncTools(); renderPredict(); };
+        body.append(pinBtn);
       }
       btn.disabled = !ready();
       btn.onclick = () => {
@@ -330,11 +453,12 @@
         pred.tp_n = +pred.tp;
         pred.showMath = false;
         st.picking = false;
-        $('#pickHint').classList.add('hidden');
         st.editable = false;
         st.selected = null;
+        if (['track', 'cart', 'delete'].includes(st.tool)) st.tool = 'move';
         setTime(0);
-        renderSetup();
+        renderInspector();
+        syncTools();
         renderPredict();
       };
       body.append(btn);
@@ -342,31 +466,18 @@
     }
 
     const A = cartById(pred.a), B = cartById(pred.b);
-    const summary = document.createElement('p');
-    summary.className = 'summary';
-    summary.innerHTML = pred.meets
-      ? `Your prediction: <b>${A.name}</b> and <b>${B.name}</b> collide at <b>t = ${pred.tp_n} s</b>, at the pin <b>(${f1(pred.px)}, ${f1(pred.py)}) m</b>.`
-      : `Your prediction: <b>${A.name}</b> and <b>${B.name}</b> won't collide.`;
-    body.append(summary);
-    const result = document.createElement('div');
-    result.id = 'result';
-    body.append(result);
-    const math = document.createElement('div');
-    math.id = 'math';
-    body.append(math);
-    const actions = document.createElement('div');
-    actions.className = 'actions';
-    const mathBtn = document.createElement('button');
-    mathBtn.id = 'mathBtn';
-    mathBtn.className = 'small';
-    mathBtn.textContent = pred.showMath ? 'Hide the math' : 'Show the math';
+    body.append(el('p', {
+      class: 'summary',
+      innerHTML: pred.meets
+        ? `You said <b>${A.name}</b> and <b>${B.name}</b> crash at <b>${pred.tp_n} s</b>, at your pin.`
+        : `You said <b>${A.name}</b> and <b>${B.name}</b> won't crash.`,
+    }));
+    body.append(el('div', { id: 'result' }), el('div', { id: 'math' }));
+    const mathBtn = el('button', { id: 'mathBtn', textContent: pred.showMath ? 'Hide the math' : 'Show the math' });
     mathBtn.onclick = () => { pred.showMath = !pred.showMath; renderPredict(); };
-    const again = document.createElement('button');
-    again.className = 'small';
-    again.textContent = 'Edit setup / new prediction';
-    again.onclick = () => { resetPrediction(); setTime(0); renderSetup(); renderPredict(); };
-    actions.append(mathBtn, again);
-    body.append(actions);
+    const again = el('button', { textContent: 'Try again ↺' });
+    again.onclick = () => { resetPrediction(); setTime(0); setPlaying(false); renderPredict(); };
+    body.append(el('div', { class: 'actions' }, mathBtn, again));
     lastResultKey = '';
     updateResult();
   }
@@ -381,8 +492,7 @@
       const dv = A.v - B.v;
       const t = Math.abs(dv) < 1e-9 ? null : gap / dv;
       if (t == null || t < -1e-9) return { kind: 'same', t: null, sgn, dv };
-      const p = CV.pointOn(ta, A.s0 + A.v * t + (sgn * D) / 2);
-      return { kind: 'same', t: Math.max(0, t), p, sgn, dv };
+      return { kind: 'same', t: Math.max(0, t), p: CV.pointOn(ta, A.s0 + A.v * t + (sgn * D) / 2), sgn, dv };
     }
     const X = CV.crossing(ta, tb);
     if (!X) return { kind: 'parallel' };
@@ -407,7 +517,7 @@
     lastResultKey = key;
     if (!revealed) {
       box.className = 'result pending';
-      box.innerHTML = 'Press <b>Play</b> to test your prediction.';
+      box.innerHTML = 'Press <b>▶</b> to find out!';
       document.getElementById('math').innerHTML = '';
       return;
     }
@@ -421,34 +531,28 @@
     const A = cartById(pred.a), B = cartById(pred.b);
     if (!m) {
       const cl = CV.closest(sim, pred.a, pred.b);
-      const miss = `<p>The closest their centres got was <b>${f2(cl.d)} m</b> apart, at t = ${f2(cl.t)} s. They would have touched at ${f2(scene.cartSize)} m.</p>`;
+      const miss = `<p>Closest they got: <b>${f2(Math.max(0, cl.d - scene.cartSize))} m</b> apart at ${f2(cl.t)} s.</p>`;
       return pred.meets
-        ? { cls: 'bad', title: 'Not quite. They didn’t collide.', detail: miss }
-        : { cls: 'good', title: 'Correct! They didn’t collide.', detail: miss };
+        ? { cls: 'bad', title: 'Whoosh! They missed.', detail: miss }
+        : { cls: 'good', title: '🎉 Correct! No crash.', detail: miss };
     }
-    if (!pred.meets) {
-      return { cls: 'bad', title: 'Not quite. They collided.', detail: `<p>They collided at t = ${f2(m.t)} s, at ${pt(m)} m.</p>` };
-    }
+    if (!pred.meets) return { cls: 'bad', title: 'Oops, they crashed!', detail: `<p>💥 At ${f2(m.t)} s.</p>` };
     const dt = Math.abs(pred.tp_n - m.t);
     const dp = Math.hypot(pred.px - m.x, pred.py - m.y);
     const F = textbook(A, B);
     const okT = (d, t) => d <= Math.max(0.1, 0.03 * t);
     let good = okT(dt, m.t) && dp <= 0.35;
-    let byTextbook = false;
-    if (!good && F.t != null && okT(Math.abs(pred.tp_n - F.t), F.t) && Math.hypot(pred.px - F.p.x, pred.py - F.p.y) <= 0.35) {
-      good = true; byTextbook = true;
-    }
+    if (!good && F.t != null && okT(Math.abs(pred.tp_n - F.t), F.t) && Math.hypot(pred.px - F.p.x, pred.py - F.p.y) <= 0.35) good = true;
     const close = dt <= Math.max(0.4, 0.1 * m.t) && dp <= 1;
     const cls = good ? 'good' : close ? 'close' : 'bad';
-    const title = good ? 'Spot on! They collided.' : close ? 'Close! They collided.' : 'Not quite. They collided.';
-    let detail = `
-      <table class="cmp">
-        <tr><th></th><th>You</th><th>Actual</th><th>Off by</th></tr>
-        <tr><td>Time</td><td>${f2(pred.tp_n)} s</td><td>${f2(m.t)} s</td><td>${f2(dt)} s</td></tr>
-        <tr><td>Place</td><td>(${f1(pred.px)}, ${f1(pred.py)})</td><td>(${f1(m.x)}, ${f1(m.y)})</td><td>${f2(dp)} m</td></tr>
+    const title = good ? '🎉 Spot on!' : close ? '👍 So close!' : '🤔 Not quite';
+    let detail = `<table class="cmp">
+        <tr><th></th><th>You</th><th>Actual</th></tr>
+        <tr><td>When</td><td>${f2(pred.tp_n)} s</td><td>${f2(m.t)} s</td></tr>
+        <tr><td>Pin was off by</td><td colspan="2">${f2(dp)} m</td></tr>
       </table>`;
-    if (byTextbook || (F.t != null && Math.abs(F.t - m.t) > 0.05)) {
-      detail += `<p>Because the carts are ${f2(scene.cartSize)} m long, they touched a little before reaching the same point (${f2(m.t)} s instead of ${f2(F.t)} s).</p>`;
+    if (F.t != null && Math.abs(F.t - m.t) > 0.05) {
+      detail += `<p>The carts are ${f2(scene.cartSize)} m long, so their bumpers touched a little early (${f2(m.t)} s instead of ${f2(F.t)} s).</p>`;
     }
     return { cls, title, detail };
   }
@@ -460,172 +564,199 @@
     const D = scene.cartSize;
     const term = (c) => `${f2(c.s0)} ${c.v < 0 ? '−' : '+'} ${f2(Math.abs(c.v))}t`;
     const sa = `s<sub>${A.name}</sub>`, sb = `s<sub>${B.name}</sub>`;
-    let h = `<p>Each cart moves at constant velocity along its track, so its position along the track is <b>s = s₀ + v·t</b>.</p>`;
-
+    let h = `<p>Constant velocity means position changes the same amount every second: <b>s = s₀ + v·t</b>.</p>`;
     if (F.kind === 'same') {
-      h += `<p>Both carts are on track ${ta.name}:</p>
-        <div class="eq">${sa} = ${term(A)}</div><div class="eq">${sb} = ${term(B)}</div>
-        <p>They touch when their centres are one cart length apart (${f2(D)} m):</p>
+      h += `<div class="eq">${sa} = ${term(A)}</div><div class="eq">${sb} = ${term(B)}</div>
+        <p>They touch when their centres are one cart length (${f2(D)} m) apart:</p>
         <div class="eq">${sb} − ${sa} = ${F.sgn > 0 ? '' : '−'}${f2(D)}</div>`;
-      if (F.t == null) {
-        h += `<p>v<sub>${A.name}</sub> − v<sub>${B.name}</sub> = ${signed(F.dv)} m/s, so the gap between them never closes. They never collide.</p>`;
-      } else {
-        h += `<div class="eq">t = (${signed(B.s0)} − ${paren(A.s0)} ${F.sgn > 0 ? '−' : '+'} ${f2(D)}) ÷ (${signed(A.v)} − ${paren(B.v)}) = <b>${f2(F.t)} s</b></div>
-          <p>That's ${f2(A.s0 + A.v * F.t + (F.sgn * D) / 2)} m along track ${ta.name}, at <b>${pt(F.p)} m</b> on the table.</p>`;
-      }
+      h += F.t == null
+        ? `<p>The gap between them never shrinks, so they never crash.</p>`
+        : `<div class="eq">t = (${signed(B.s0)} − ${paren(A.s0)} ${F.sgn > 0 ? '−' : '+'} ${f2(D)}) ÷ (${signed(A.v)} − ${paren(B.v)}) = <b>${f2(F.t)} s</b></div>`;
     } else if (F.kind === 'parallel') {
-      h += `<p>Tracks ${ta.name} and ${tb.name} are parallel, so their paths never cross. The carts can only touch if the tracks are closer together than a cart length.</p>`;
+      h += `<p>Tracks ${ta.name} and ${tb.name} are parallel, so the carts' paths never cross.</p>`;
     } else {
       const X = F.X;
-      h += `<p>Tracks ${ta.name} and ${tb.name} ${X.within ? 'cross' : 'would only cross beyond their ends,'} at <b>${pt(X)} m</b>. That is ${f2(X.sA)} m along track ${ta.name} and ${f2(X.sB)} m along track ${tb.name}.</p>`;
+      h += X.within
+        ? `<p>The tracks cross ${f2(X.sA)} m along track ${ta.name} and ${f2(X.sB)} m along track ${tb.name}. Time for each cart to get there = distance to go ÷ speed:</p>`
+        : `<p>These tracks only cross beyond their ends, so the carts can't meet at a crossing.</p>`;
       if (X.within) {
-        const line = (c, sx, tt) => {
-          if (tt == null) return `<p>Cart ${c.name} isn't moving, so it never reaches the crossing.</p>`;
-          const body = `t<sub>${c.name}</sub> = (${signed(sx)} − ${paren(c.s0)}) ÷ ${paren(c.v)} = <b>${f2(tt)} s</b>`;
-          return `<div class="eq">${body}</div>${tt < 0 ? `<p>That's negative: cart ${c.name} is moving away from the crossing.</p>` : ''}`;
-        };
-        h += `<p>Time for each cart to reach the crossing: t = (distance to go) ÷ v</p>${line(A, X.sA, F.tA)}${line(B, X.sB, F.tB)}`;
+        const line = (c, sx, tt) => tt == null ? `<p>Cart ${c.name} isn't moving.</p>`
+          : `<div class="eq">t<sub>${c.name}</sub> = (${signed(sx)} − ${paren(c.s0)}) ÷ ${paren(c.v)} = <b>${f2(tt)} s</b></div>${tt < 0 ? `<p>Negative: cart ${c.name} is heading away from the crossing.</p>` : ''}`;
+        h += line(A, X.sA, F.tA) + line(B, X.sB, F.tB);
         if (F.tA != null && F.tB != null && F.tA >= 0 && F.tB >= 0) {
           const diff = Math.abs(F.tA - F.tB);
-          h += diff < SAME_T
-            ? `<p>They get there at the same moment, so they collide at the crossing.</p>`
-            : `<p>Cart ${F.tA < F.tB ? A.name : B.name} gets there ${f2(diff)} s earlier. They only collide if the first cart is still within a cart length of the crossing when the second arrives.</p>`;
+          h += diff < SAME_T ? `<p>Same time, so they crash at the crossing! 💥</p>`
+            : `<p>Cart ${F.tA < F.tB ? A.name : B.name} gets there ${f2(diff)} s first. They only crash if it's still in the way when the other arrives.</p>`;
         }
       }
     }
-    if (m && F.t != null && Math.abs(F.t - m.t) > 0.005) {
-      h += `<p class="note-line">The carts have size, so in the simulation they touched when their centres were ${f2(D)} m apart: at <b>${f2(m.t)} s</b>, ${pt(m)} m.</p>`;
-    }
     const tbFailed = (m && F.t == null && F.kind !== 'cross') || (!m && F.t != null);
-    if (tbFailed) {
-      h += `<p class="warn-note">In the simulation something else happened first: a cart reached the end of a track or hit another cart, so it didn't keep its starting velocity. Check <b>What happened</b> to see what changed.</p>`;
-    }
+    if (tbFailed) h += `<p class="warn-note">Something else happened first (a cart hit an end or another cart), so it didn't keep its starting velocity.</p>`;
     return `<div class="math">${h}</div>`;
   }
 
-  // ---------- events list ----------
-  let lastEventKey = '';
-  function updateEvents() {
-    const shown = sim.events.filter((e) => e.t <= st.t + 1e-9);
-    const key = shown.length + ':' + sim.events.length;
-    if (key === lastEventKey) return;
-    lastEventKey = key;
-    const name = (id) => (cartById(id) || {}).name;
-    const ul = $('#eventList');
-    if (!shown.length) {
-      ul.innerHTML = `<li class="none">${st.t === 0 ? 'Nothing yet. Press Play.' : 'Nothing has happened yet.'}</li>`;
-      return;
-    }
-    ul.innerHTML = shown.map((e) => {
-      const t = `<span class="et">${f2(e.t)} s</span>`;
-      if (e.type === 'collide') return `<li>${t} 💥 ${name(e.ids[0])} and ${name(e.ids[1])} collide at (${f1(e.x)}, ${f1(e.y)}) m</li>`;
-      const tr = trackById(e.trackId);
-      return `<li>${t} ⛔ ${name(e.ids[0])} reaches the ${e.side > 0 ? 'far' : '0'} end of track ${tr ? tr.name : ''} and stops</li>`;
-    }).join('');
-  }
-
-  // ---------- canvases ----------
+  // ---------- canvas sizing ----------
   function resize() {
     dpr = window.devicePixelRatio || 1;
-    const ww = $('#worldWrap'), gw = $('#graphWrap');
-    const firstFit = WW === 0;
-    WW = ww.clientWidth; WH = ww.clientHeight;
-    GW = gw.clientWidth; GH = gw.clientHeight;
-    for (const [c, w, h] of [[worldCanvas, WW, WH], [graphCanvas, GW, GH]]) {
-      c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
-      c.style.width = w + 'px'; c.style.height = h + 'px';
-    }
-    if (firstFit && WW > 0) fit();
+    const b = $('#bench');
+    const first = W === 0;
+    W = b.clientWidth; H = b.clientHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    if (first && W > 0) { fit(); placeMeter(true); }
+    resizeGraph();
   }
-  new ResizeObserver(resize).observe($('.stage'));
-
-  function fit() { if (WW > 0) st.view = CV.fitView(scene, WW, WH); }
-  function fitIfNeeded() {
-    const cam = CV.camera(st.view, WW, WH);
-    const b = CV.sceneBounds(scene);
-    const p0 = cam.toPx(b.x0, b.y1), p1 = cam.toPx(b.x1, b.y0);
-    if (p0.x < 0 || p0.y < 0 || p1.x > WW || p1.y > WH) fit();
+  function resizeGraph() {
+    const box = $('.graph-box');
+    GW = box.clientWidth; GH = box.clientHeight;
+    graphCanvas.width = Math.round(GW * dpr); graphCanvas.height = Math.round(GH * dpr);
+    graphCanvas.style.width = GW + 'px'; graphCanvas.style.height = GH + 'px';
   }
-  $('#fitBtn').onclick = fit;
-  $('#graphToggle').onclick = () => {
-    const g = document.querySelector('.graph-wrap');
-    const hidden = g.classList.toggle('collapsed');
-    $('#graphToggle').textContent = hidden ? 'Show graph ▴' : 'Hide graph ▾';
-  };
+  new ResizeObserver(resize).observe($('#bench'));
+  function fit() { if (W > 0) st.view = CV.fitView(scene, W, H); }
 
-  function draw() {
-    wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawn = CV.drawWorld(wctx, scene, sim, st, WW, WH);
-    gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    CV.drawGraph(gctx, scene, sim, st, GW, GH);
-  }
-
-  // ---------- table interaction ----------
+  // ---------- bench interaction ----------
   let drag = null;
-  const pointer = (e, el) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const pointer = (e, elx) => { const r = elx.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   function distToSeg(p, a, b) {
     const dx = b.x - a.x, dy = b.y - a.y;
     const t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
     return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
   }
 
-  function hitTest(p) {
-    const cam = CV.camera(st.view, WW, WH);
-    const shapes = CV.cartShapes(scene, sim, cam, st.t);
-    const edit = st.editable && st.t === 0;
-    if (edit) {
-      for (const s of shapes.slice().reverse()) if (Math.hypot(p.x - s.tip.x, p.y - s.tip.y) <= 10) return { type: 'vel', cart: s.cart };
+  function hitTest(p, { handles = true } = {}) {
+    const cam = CV.camera(st.view, W, H);
+    const edit = handles && st.editable && st.t === 0 && st.tool === 'move';
+    if (st.meter.on && st.tool === 'move') {
+      const a = cam.toPx(st.meter.x1, st.meter.y1), b = cam.toPx(st.meter.x2, st.meter.y2);
+      if (Math.hypot(p.x - a.x, p.y - a.y) <= 11) return { type: 'meter1' };
+      if (Math.hypot(p.x - b.x, p.y - b.y) <= 11) return { type: 'meter2' };
+      if (distToSeg(p, a, b) <= 10) return { type: 'meter' };
     }
+    const shapes = CV.cartShapes(scene, sim, cam, st.t);
+    if (edit) for (const s of shapes.slice().reverse()) if (Math.hypot(p.x - s.tip.x, p.y - s.tip.y) <= 11) return { type: 'vel', cart: s.cart };
     for (const s of shapes.slice().reverse()) {
       const dx = p.x - s.p.x, dy = p.y - s.p.y;
       const lx = dx * Math.cos(-s.ang) - dy * Math.sin(-s.ang), ly = dx * Math.sin(-s.ang) + dy * Math.cos(-s.ang);
-      if (Math.abs(lx) <= s.len / 2 + 4 && Math.abs(ly) <= s.wid / 2 + 4) return { type: 'cart', cart: s.cart };
+      if (Math.abs(lx) <= s.len / 2 + 4 && Math.abs(ly) <= s.wid / 2 + 5) return { type: 'cart', cart: s.cart };
+    }
+    for (const g of scene.gates.slice().reverse()) {
+      const gg = CV.gateGeom(scene, g, cam);
+      if (!gg) continue;
+      const dx = p.x - gg.p.x, dy = p.y - gg.p.y;
+      const lx = dx * Math.cos(-gg.ang) - dy * Math.sin(-gg.ang), ly = dx * Math.sin(-gg.ang) + dy * Math.cos(-gg.ang);
+      if (Math.abs(lx) <= 9 && Math.abs(ly) <= gg.tw / 2 + 18) return { type: 'gate', gate: g };
     }
     for (const tr of scene.tracks.slice().reverse()) {
       const a = cam.toPx(tr.x, tr.y), e = CV.trackEnd(tr), b = cam.toPx(e.x, e.y);
-      if (edit && Math.hypot(p.x - a.x, p.y - a.y) <= 10) return { type: 'end0', track: tr };
-      if (edit && Math.hypot(p.x - b.x, p.y - b.y) <= 10) return { type: 'end1', track: tr };
+      if (edit && Math.hypot(p.x - a.x, p.y - a.y) <= 11) return { type: 'end0', track: tr };
+      if (edit && Math.hypot(p.x - b.x, p.y - b.y) <= 11) return { type: 'end1', track: tr };
     }
+    const tw = CV.trackWidth(cam.k);
     for (const tr of scene.tracks.slice().reverse()) {
       const a = cam.toPx(tr.x, tr.y), e = CV.trackEnd(tr), b = cam.toPx(e.x, e.y);
-      if (distToSeg(p, a, b) <= 9) return { type: 'track', track: tr };
+      if (distToSeg(p, a, b) <= tw / 2 + 4) return { type: 'track', track: tr };
     }
     return null;
   }
 
-  // Nearest track to a world point, and how far along it (clamped to the track).
-  function projectToTrack(w, tr) {
+  function projectToTrack(w, tr, margin) {
     const u = CV.dir(tr);
-    const h = scene.cartSize / 2;
-    const s = clamp((w.x - tr.x) * u.x + (w.y - tr.y) * u.y, h, Math.max(h, tr.length - h));
+    const s = clamp((w.x - tr.x) * u.x + (w.y - tr.y) * u.y, margin, Math.max(margin, tr.length - margin));
     const p = CV.pointOn(tr, s);
     return { s, d: Math.hypot(w.x - p.x, w.y - p.y) };
   }
+  function nearestTrack(w, current, margin) {
+    let tr = current, best = current ? projectToTrack(w, current, margin) : { d: Infinity };
+    for (const o of scene.tracks) {
+      if (o === current) continue;
+      const pr = projectToTrack(w, o, margin);
+      if ((!current || pr.d * st.view.k < 16) && pr.d < best.d) { tr = o; best = pr; }
+    }
+    return { tr, ...best };
+  }
+  function roomFor(trackId, s, ignore) {
+    for (const c of scene.carts) {
+      if (c === ignore || c.trackId !== trackId) continue;
+      if (Math.abs(c.s0 - s) < scene.cartSize - 1e-6) return false;
+    }
+    return true;
+  }
 
-  worldCanvas.addEventListener('pointerdown', (e) => {
-    const p = pointer(e, worldCanvas);
-    const cam = CV.camera(st.view, WW, WH);
+  canvas.addEventListener('pointerdown', (e) => {
+    const p = pointer(e, canvas);
+    const cam = CV.camera(st.view, W, H);
     const w = cam.toWorld(p.x, p.y);
-    try { worldCanvas.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
+    $('#settings').classList.add('hidden');
+    if (e.button !== 0) { drag = { type: 'pan', p0: p, view0: { ...st.view } }; return; }
 
     if (st.picking) {
       pred.px = round2(snap(w.x, 0.1)); pred.py = round2(snap(w.y, 0.1));
       st.picking = false;
-      $('#pickHint').classList.add('hidden');
+      syncTools();
       renderPredict();
       return;
     }
-    if (e.button === 0 && st.editable && st.t > 0) setTime(0);
-    const h = e.button === 0 ? hitTest(p) : null;
-    if (!h) {
-      if (st.selected) select(null);
-      drag = { type: 'pan', p0: p, view0: { ...st.view } };
-      worldCanvas.style.cursor = 'grabbing';
+    const tool = st.tool;
+    if (tool === 'track' && st.editable) {
+      const x = snap(w.x, 0.5), y = snap(w.y, 0.5);
+      const used = new Set(scene.tracks.map((t) => t.name));
+      let n = 1; while (used.has(String(n))) n++;
+      st.preview = { x, y, angle: 0, length: 0, name: String(n) };
+      drag = { type: 'draw' };
       return;
     }
-    st.playing = false; syncPlay();
-    if (h.cart) select({ type: 'cart', id: h.cart.id });
-    else select({ type: 'track', id: h.track.id });
+    const h = hitTest(p);
+    if (tool === 'cart' && st.editable) {
+      const tr = h && h.track ? h.track : h && h.cart ? trackById(h.cart.trackId) : h && h.gate ? trackById(h.gate.trackId) : null;
+      if (!tr) { toast('Click on a track to add a cart.'); return; }
+      if (scene.carts.length >= 8) { toast('That’s plenty of carts (8 max).'); return; }
+      const s = round2(snap(projectToTrack(w, tr, scene.cartSize / 2).s, 0.1));
+      if (!roomFor(tr.id, s)) { toast('No room there. Try an empty spot.'); return; }
+      const c = CV.addCart(scene, { trackId: tr.id, s0: s, v: 1 });
+      st.selected = { type: 'cart', id: c.id };
+      changed();
+      return;
+    }
+    if (tool === 'gate') {
+      const tr = h && h.track ? h.track : h && h.cart ? trackById(h.cart.trackId) : null;
+      if (!tr) { toast('Click on a track to add a photogate.'); return; }
+      const g = { id: scene.nextId++, trackId: tr.id, s: round2(snap(projectToTrack(w, tr, 0).s, 0.1)) };
+      scene.gates.push(g);
+      st.selected = { type: 'gate', id: g.id };
+      computeGateTimes(); save(); renderInspector();
+      return;
+    }
+    if (tool === 'delete' && st.editable) {
+      if (!h) return;
+      if (h.cart) st.selected = { type: 'cart', id: h.cart.id };
+      else if (h.gate) st.selected = { type: 'gate', id: h.gate.id };
+      else if (h.track) st.selected = { type: 'track', id: h.track.id };
+      else return;
+      removeSel();
+      return;
+    }
+
+    // move tool
+    if (st.editable && st.t > 0 && h && (h.cart || h.track)) setTime(0);
+    if (!h) {
+      if (st.selected) { st.selected = null; renderInspector(); }
+      drag = { type: 'pan', p0: p, view0: { ...st.view } };
+      canvas.style.cursor = 'grabbing';
+      return;
+    }
+    setPlaying(false);
+    if (h.type.startsWith('meter')) {
+      st.selected = { type: 'meter' }; renderInspector();
+      drag = { type: h.type, w0: w, m0: { ...st.meter } };
+      return;
+    }
+    if (h.cart) st.selected = { type: 'cart', id: h.cart.id };
+    else if (h.gate) st.selected = { type: 'gate', id: h.gate.id };
+    else st.selected = { type: 'track', id: h.track.id };
+    renderInspector();
+    if (h.type === 'gate') { drag = { type: 'gate', gate: h.gate }; return; }
     if (!st.editable) return;
     if (h.type === 'cart') drag = { type: 'cart', cart: h.cart };
     else if (h.type === 'vel') drag = { type: 'vel', cart: h.cart };
@@ -633,190 +764,201 @@
     else drag = { type: h.type, track: h.track, end: CV.trackEnd(h.track), start: { x: h.track.x, y: h.track.y } };
   });
 
-  worldCanvas.addEventListener('pointermove', (e) => {
-    const p = pointer(e, worldCanvas);
-    const cam = CV.camera(st.view, WW, WH);
+  canvas.addEventListener('pointermove', (e) => {
+    const p = pointer(e, canvas);
+    const cam = CV.camera(st.view, W, H);
     const w = cam.toWorld(p.x, p.y);
     if (st.picking) st.hoverWorld = { x: snap(w.x, 0.1), y: snap(w.y, 0.1) };
     if (!drag) {
-      if (st.picking) { worldCanvas.style.cursor = 'crosshair'; return; }
+      if (st.picking || st.tool !== 'move') return;
       const h = hitTest(p);
-      worldCanvas.style.cursor = !h ? 'grab' : !st.editable ? 'pointer'
-        : h.type === 'vel' ? 'ew-resize' : h.type === 'end0' || h.type === 'end1' ? 'crosshair' : 'move';
+      canvas.style.cursor = !h ? 'grab' : h.type === 'vel' ? 'ew-resize' : 'pointer';
       return;
     }
-    if (drag.type === 'pan') {
-      st.view.cx = drag.view0.cx - (p.x - drag.p0.x) / st.view.k;
-      st.view.cy = drag.view0.cy + (p.y - drag.p0.y) / st.view.k;
-      return;
-    }
-    if (drag.type === 'cart') {
-      const c = drag.cart;
-      let tr = trackById(c.trackId), best = projectToTrack(w, tr);
-      for (const o of scene.tracks) {
-        if (o === tr) continue;
-        const pr = projectToTrack(w, o);
-        if (pr.d * st.view.k < 14 && pr.d < best.d) { tr = o; best = pr; }
+    const D = scene.cartSize;
+    switch (drag.type) {
+      case 'pan':
+        st.view.cx = drag.view0.cx - (p.x - drag.p0.x) / st.view.k;
+        st.view.cy = drag.view0.cy + (p.y - drag.p0.y) / st.view.k;
+        return;
+      case 'draw': {
+        const pv = st.preview;
+        const vx = w.x - pv.x, vy = w.y - pv.y;
+        pv.angle = snap((Math.atan2(vy, vx) * 180) / Math.PI, e.shiftKey ? 1 : 5);
+        pv.length = clamp(snap(Math.hypot(vx, vy), 0.5), 0, 40);
+        return;
       }
-      c.trackId = tr.id;
-      c.s0 = round2(clamp(snap(best.s, 0.1), scene.cartSize / 2, tr.length - scene.cartSize / 2));
-    } else if (drag.type === 'vel') {
-      const c = drag.cart, tr = trackById(c.trackId), u = CV.dir(tr), at = CV.pointOn(tr, c.s0);
-      c.v = round2(clamp(snap((w.x - at.x) * u.x + (w.y - at.y) * u.y, 0.1), -20, 20));
-    } else if (drag.type === 'track') {
-      drag.track.x = round2(drag.x0 + snap(w.x - drag.w0.x, 0.5));
-      drag.track.y = round2(drag.y0 + snap(w.y - drag.w0.y, 0.5));
-    } else {
-      const tr = drag.track;
-      const fixed = drag.type === 'end1' ? drag.start : drag.end;
-      const vx = drag.type === 'end1' ? w.x - fixed.x : fixed.x - w.x;
-      const vy = drag.type === 'end1' ? w.y - fixed.y : fixed.y - w.y;
-      const angle = snap((Math.atan2(vy, vx) * 180) / Math.PI, e.shiftKey ? 1 : 5);
-      const length = clamp(snap(Math.hypot(vx, vy), 0.5), Math.max(1, scene.cartSize * 2), 100);
-      tr.angle = ((((angle + 180) % 360) + 360) % 360) - 180;
-      tr.length = length;
-      if (drag.type === 'end0') {
-        const u = CV.dir(tr);
-        tr.x = round2(fixed.x - u.x * length);
-        tr.y = round2(fixed.y - u.y * length);
+      case 'meter1': case 'meter2': case 'meter': {
+        const m = st.meter, m0 = drag.m0;
+        if (drag.type === 'meter') {
+          const dx = snap(w.x - drag.w0.x, 0.05), dy = snap(w.y - drag.w0.y, 0.05);
+          m.x1 = round2(m0.x1 + dx); m.y1 = round2(m0.y1 + dy); m.x2 = round2(m0.x2 + dx); m.y2 = round2(m0.y2 + dy);
+        } else {
+          const key = drag.type === 'meter1' ? 1 : 2;
+          m['x' + key] = round2(snap(w.x, 0.05)); m['y' + key] = round2(snap(w.y, 0.05));
+        }
+        return;
       }
-      for (const c of scene.carts) if (c.trackId === tr.id) c.s0 = round2(clamp(c.s0, scene.cartSize / 2, tr.length - scene.cartSize / 2));
+      case 'gate': {
+        const g = drag.gate;
+        const nt = nearestTrack(w, trackById(g.trackId), 0);
+        g.trackId = nt.tr.id;
+        g.s = round2(clamp(snap(nt.s, 0.1), 0, nt.tr.length));
+        computeGateTimes();
+        updateInspectorLive();
+        return;
+      }
+      case 'cart': {
+        const c = drag.cart;
+        const nt = nearestTrack(w, trackById(c.trackId), D / 2);
+        const s = round2(clamp(snap(nt.s, 0.1), D / 2, nt.tr.length - D / 2));
+        if (!roomFor(nt.tr.id, s, c)) return;
+        c.trackId = nt.tr.id; c.s0 = s;
+        break;
+      }
+      case 'vel': {
+        const c = drag.cart, tr = trackById(c.trackId), u = CV.dir(tr), at = CV.pointOn(tr, c.s0);
+        c.v = round2(clamp(snap((w.x - at.x) * u.x + (w.y - at.y) * u.y, 0.1), -5, 5));
+        break;
+      }
+      case 'track':
+        drag.track.x = round2(drag.x0 + snap(w.x - drag.w0.x, 0.5));
+        drag.track.y = round2(drag.y0 + snap(w.y - drag.w0.y, 0.5));
+        break;
+      default: { // end0 / end1
+        const tr = drag.track;
+        const fixed = drag.type === 'end1' ? drag.start : drag.end;
+        const vx = drag.type === 'end1' ? w.x - fixed.x : fixed.x - w.x;
+        const vy = drag.type === 'end1' ? w.y - fixed.y : fixed.y - w.y;
+        const angle = snap((Math.atan2(vy, vx) * 180) / Math.PI, e.shiftKey ? 1 : 5);
+        tr.angle = ((((angle + 180) % 360) + 360) % 360) - 180;
+        tr.length = clamp(snap(Math.hypot(vx, vy), 0.5), Math.max(2, D * 2), 40);
+        if (drag.type === 'end0') {
+          const u = CV.dir(tr);
+          tr.x = round2(fixed.x - u.x * tr.length);
+          tr.y = round2(fixed.y - u.y * tr.length);
+        }
+        for (const c of scene.carts) if (c.trackId === tr.id) c.s0 = round2(clamp(c.s0, D / 2, tr.length - D / 2));
+        for (const g of scene.gates) if (g.trackId === tr.id) g.s = Math.min(g.s, tr.length);
+      }
     }
     sim = CV.simulate(scene);
+    computeGateTimes();
     setTime(0);
-    syncRefs();
   });
 
   const endDrag = () => {
     if (!drag) return;
-    const was = drag.type;
+    const d = drag;
     drag = null;
-    worldCanvas.style.cursor = 'grab';
-    if (was !== 'pan') changed(true);
-  };
-  worldCanvas.addEventListener('pointerup', endDrag);
-  worldCanvas.addEventListener('pointercancel', endDrag);
-  worldCanvas.addEventListener('pointerleave', () => { st.hoverWorld = null; });
-
-  worldCanvas.addEventListener('dblclick', (e) => {
-    if (!st.editable) return;
-    const p = pointer(e, worldCanvas);
-    const cam = CV.camera(st.view, WW, WH);
-    const w = cam.toWorld(p.x, p.y);
-    const h = hitTest(p);
-    if (h && h.type === 'cart') return;
-    if (h && h.track) {
-      if (scene.carts.length >= 8) return;
-      const pr = projectToTrack(w, h.track);
-      const c = CV.addCart(scene, { trackId: h.track.id, s0: round2(snap(pr.s, 0.5)), v: 1 });
-      st.selected = { type: 'cart', id: c.id };
-    } else {
-      if (scene.tracks.length >= 6) return;
-      const tr = CV.addTrack(scene, { x: snap(w.x - 4, 0.5), y: snap(w.y, 0.5), angle: 0, length: 8 });
+    if (d.type === 'pan') { syncTools(); return; }
+    if (d.type === 'draw') {
+      const pv = st.preview;
+      st.preview = null;
+      if (pv.length < 2) { toast('Drag farther to draw a track (at least 2 m).'); return; }
+      if (scene.tracks.length >= 6) { toast('That’s plenty of tracks (6 max).'); return; }
+      const tr = CV.addTrack(scene, { x: pv.x, y: pv.y, angle: pv.angle, length: pv.length });
       st.selected = { type: 'track', id: tr.id };
+      changed();
+      return;
     }
-    changed(true);
-  });
+    if (d.type.startsWith('meter') || d.type === 'gate') { save(); return; }
+    changed();
+  };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('pointerleave', () => { st.hoverWorld = null; });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  worldCanvas.addEventListener('wheel', (e) => {
+  canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    const p = pointer(e, worldCanvas);
-    const cam = CV.camera(st.view, WW, WH);
+    const p = pointer(e, canvas);
+    const cam = CV.camera(st.view, W, H);
     const w = cam.toWorld(p.x, p.y);
-    const k = clamp(st.view.k * Math.exp(-e.deltaY * 0.0015), 5, 250);
-    st.view = { k, cx: w.x - (p.x - WW / 2) / k, cy: w.y + (p.y - WH / 2) / k };
+    const k = clamp(st.view.k * Math.exp(-e.deltaY * 0.0015), 8, 300);
+    st.view = { k, cx: w.x - (p.x - W / 2) / k, cy: w.y + (p.y - H / 2) / k };
   }, { passive: false });
 
-  // graph interaction
+  // graph
   graphCanvas.addEventListener('pointermove', (e) => { st.hover = pointer(e, graphCanvas); });
   graphCanvas.addEventListener('pointerleave', () => { st.hover = null; });
-  graphCanvas.addEventListener('click', (e) => {
-    const p = pointer(e, graphCanvas);
-    const g = CV.graphLayout(GW, GH);
-    const pw = GW - g.l - g.r;
-    if (p.x < g.l || p.x > g.l + pw) return;
-    st.playing = false; syncPlay();
-    setTime(((p.x - g.l) / pw) * CV.graphTime(sim));
-  });
-
-  // ---------- playback ----------
-  function syncPlay() { $('#playBtn').textContent = st.playing ? '⏸ Pause' : '▶ Play'; }
-  function togglePlay() {
-    if (!st.playing && st.t >= sim.tEnd - 1e-6) setTime(0);
-    st.playing = !st.playing && sim.tEnd > 0;
-    syncPlay();
-  }
-  function step(dt) { st.playing = false; syncPlay(); setTime(Math.round((st.t + dt) * 100) / 100); }
-  $('#playBtn').onclick = togglePlay;
-  $('#resetBtn').onclick = () => { st.playing = false; syncPlay(); setTime(0); };
-  $('#stepBack').onclick = () => step(-0.1);
-  $('#stepFwd').onclick = () => step(0.1);
-  $('#scrub').oninput = (e) => {
-    st.playing = false; syncPlay();
-    const v = +e.target.value;
-    setTime(v >= sim.tEnd - 0.006 ? sim.tEnd : v); // the slider steps by 0.01 s; reach the exact end
-  };
-  $('#speed').onchange = (e) => (st.speed = +e.target.value);
-  $('#fullGraph').onchange = (e) => (st.fullGraph = e.target.checked);
   document.querySelectorAll('.tab').forEach((b) => (b.onclick = () => {
     st.graph = b.dataset.graph;
     document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
   }));
-  for (const id of ['showArrows', 'showMap', 'pauseMeet']) {
-    $('#' + id).checked = st[id];
-    $('#' + id).onchange = (e) => { st[id] = e.target.checked; save(); };
+
+  // ---------- playback ----------
+  function setPlaying(on) {
+    st.playing = on && sim && sim.tEnd > 0;
+    const b = $('#playBtn');
+    b.textContent = st.playing ? '❚❚' : '▶';
+    b.classList.toggle('playing', st.playing);
   }
+  function togglePlay() {
+    if (!st.playing && st.t >= sim.tEnd - 1e-6) setTime(0);
+    setPlaying(!st.playing);
+  }
+  $('#playBtn').onclick = togglePlay;
+  $('#resetBtn').onclick = () => { setPlaying(false); setTime(0); };
+  $('#scrub').oninput = (e) => {
+    setPlaying(false);
+    const v = +e.target.value;
+    setTime(v >= sim.tEnd - 0.006 ? sim.tEnd : v);
+  };
+  $('#speed').onchange = (e) => (st.speed = +e.target.value);
 
   const presetSel = $('#presetSelect');
   PRESETS.forEach((p, i) => presetSel.append(new Option(p.name, i)));
   presetSel.onchange = () => { if (presetSel.value !== '') loadPreset(PRESETS[+presetSel.value]); presetSel.value = ''; };
   $('#helpBtn').onclick = () => $('#help').classList.remove('hidden');
-  $('#help').onclick = (e) => { if (e.target.id === 'help' || e.target.dataset.close) $('#help').classList.add('hidden'); };
+  $('#help').onclick = (e) => { if (e.target.id === 'help') $('#help').classList.add('hidden'); };
 
+  const KEYS = { v: 'move', t: 'track', c: 'cart', g: 'gate', x: 'delete' };
   window.addEventListener('keydown', (e) => {
-    if (/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.target.tagName) && e.key !== 'Escape') return;
-    if (e.key === ' ') { e.preventDefault(); togglePlay(); }
-    else if (e.key === 'r' || e.key === 'R') { st.playing = false; syncPlay(); setTime(0); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); step(0.1); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-0.1); }
-    else if (e.key === 'Escape') {
-      $('#help').classList.add('hidden');
-      if (st.picking) { st.picking = false; $('#pickHint').classList.add('hidden'); renderPredict(); }
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && st.selected && st.editable) {
-      e.preventDefault();
-      const s = st.selected;
-      if (s.type === 'cart') scene.carts = scene.carts.filter((c) => c.id !== s.id);
-      else {
-        scene.tracks = scene.tracks.filter((t) => t.id !== s.id);
-        scene.carts = scene.carts.filter((c) => c.trackId !== s.id);
-      }
-      st.selected = null;
-      changed(true);
-    }
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey) return;
+    const k = e.key.toLowerCase();
+    if (k === ' ') { e.preventDefault(); togglePlay(); }
+    else if (KEYS[k]) setTool(KEYS[k]);
+    else if (k === 's') toggle('stopwatch');
+    else if (k === 'm') toggle('meter');
+    else if (k === 'r') { setPlaying(false); setTime(0); }
+    else if (k === 'escape') {
+      $('#help').classList.add('hidden'); $('#settings').classList.add('hidden');
+      if (st.picking) { st.picking = false; syncTools(); renderPredict(); }
+      else { st.selected = null; renderInspector(); setTool('move'); }
+    } else if ((k === 'delete' || k === 'backspace') && st.selected) { e.preventDefault(); removeSel(); }
   });
 
+  // ---------- main loop ----------
   let last = performance.now();
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     if (st.playing) {
+      const prev = st.t;
       let next = st.t + dt * st.speed;
-      if (st.pauseMeet) {
-        const stop = sim.events.find((ev) => ev.type === 'collide' && ev.t > st.t + 1e-6 && ev.t <= next);
-        if (stop) { next = stop.t; st.playing = false; }
-      }
-      if (next >= sim.tEnd) { next = sim.tEnd; st.playing = false; }
+      const stop = sim.events.find((ev) => ev.type === 'collide' && ev.t > st.t + 1e-6 && ev.t <= next);
+      if (stop) { next = stop.t; setPlaying(false); }
+      if (next >= sim.tEnd) { next = sim.tEnd; setPlaying(false); }
       setTime(next);
-      if (!st.playing) syncPlay();
+      if (sw.running) sw.elapsed += st.t - prev;
     }
-    draw();
-    updateEvents();
+    if (panels.stopwatch) $('#swDisplay').textContent = fmtSW(sw.elapsed);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    CV.drawWorld(ctx, scene, sim, st, W, H);
+    if (panels.graph) {
+      gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      CV.drawGraph(gctx, scene, sim, st, GW, GH);
+    }
     updateResult();
+    updateInspectorLive();
     requestAnimationFrame(frame);
   }
 
   // ---------- start ----------
   resize();
-  if (load()) { changed(true); fit(); } else loadPreset(PRESETS[0]);
+  if (load()) { changed(); fit(); } else loadPreset(PRESETS[0]);
+  syncStopwatch();
+  syncTools();
   requestAnimationFrame(frame);
 })();

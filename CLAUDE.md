@@ -31,19 +31,20 @@ Current classes: `physics-1` and `chemistry`. Chemistry has no simulations yet.
 ## Conventions
 
 - Use classic `<script>` tags with a global namespace per simulation (for example `window.CV`), not ES modules, so pages work from `file://`.
-- Use the dark theme to match: background `#0f1115`, panels `#181b21`, cards `#1f232b`, lines `#2c313b`, accent `#e0b04f` (Physics 1 gold; Chemistry is `#5ec8b8`).
+- The homepage and class pages use the dark theme: background `#0f1115`, panels `#181b21`, cards `#1f232b`, lines `#2c313b`, accent `#e0b04f` (Physics 1 gold; Chemistry is `#5ec8b8`). Simulations themselves can use a brighter, playful look (Constant Velocity Carts is a light "lab bench" style).
 - Physics must be real, in SI units, with clean textbook numbers in the presets. Where motion is piecewise linear, solve events exactly instead of stepping through time.
-- Simulation layout pattern: a top bar (back link, scenario presets, help), a time bar (play, reset, time slider, ±0.1 s, speed), the main canvas, a graph area, and a right-hand panel of cards (Setup, Predict, What happened, Display), plus a help modal.
+- Simulation layout pattern (bare-bones): a slim top bar (back link, "Load a lab" presets, settings, help), a full-screen canvas, a floating left toolbar (edit modes, then tool toggles), a floating play bar at the bottom, and cards that pop up only when needed (inspector, predict, graph), plus a help modal.
 - The prediction workflow: students lock in a prediction (the setup then freezes), run the simulation, get graded as Spot on / Close / Not quite, then can reveal "Show the math" with their own numbers.
-- Save state to `localStorage` under a versioned key (for example `cv-carts-v2`). Bump the version when the saved format changes.
+- Save state to `localStorage` under a versioned key (for example `cv-carts-v3`). Bump the version when the saved format changes.
 
 ## Simulations
 
 ### Physics 1: Constant Velocity Carts (`classes/physics-1/constant-velocity/`)
-- A 2D tabletop seen from above (metres, y up). Tracks are straight segments `{x, y, angle, length}` that can be dragged, rotated and resized. Carts `{trackId, s0, v}` ride a track at constant velocity; `s` is the distance from the track's 0 end.
-- `js/model.js`: an event-driven exact solver. Carts are disks of diameter `cartSize` for collisions; colliding carts stop. Track ends are either bumpers or open. Also provides `CV.meeting`, `CV.closest` and `CV.crossing`.
-- `js/view.js`: the camera (pan and zoom), table drawing, and the position-along-track and velocity graphs.
-- `js/app.js`: the UI, dragging, presets, prediction with a map pin, grading (a textbook answer counts as correct), and the worked math.
+- A top-down wooden lab bench (metres, y up). Tracks are straight aluminium segments with tape measures `{x, y, angle, length}`; carts look like real dynamics carts and ride a track at constant velocity `{trackId, s0, v}`, where `s` is the distance from the track's 0 end.
+- Toolbar modes: Move, Track (click-drag to draw), Cart, Gate (photogate), Remove. Tool toggles: Timer (a stopwatch that counts simulation time), Ruler (draggable meter stick), Strobe (ghost carts every 1 s, a motion map), Graph, Predict.
+- `js/model.js`: an event-driven exact solver. Carts are disks of diameter `cartSize` for collisions; colliding carts stop. Track ends are either bumpers or open. Also provides `CV.meeting`, `CV.closest`, `CV.crossing` and `CV.gateTimes` (when each cart passes a photogate). Photogates live in `scene.gates` `{trackId, s}`.
+- `js/view.js`: the camera, and drawing for the bench, tracks, carts, photogates, ruler, strobe, pin and the light-theme graph.
+- `js/app.js`: tools, dragging, inspector, stopwatch, presets, prediction with a map pin, grading (a textbook answer counts as correct) and the worked math. Saves under `cv-carts-v3`.
 
 ## Testing
 

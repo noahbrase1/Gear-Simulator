@@ -9,11 +9,11 @@
   const EPS = 1e-9;
   const RAD = Math.PI / 180;
   CV.TMAX = 60;
-  CV.COLORS = ['#e0b04f', '#5ec8b8', '#e0566b', '#86aacb', '#b48ee0', '#7ed36f', '#f08a4b', '#d7d7d7'];
+  CV.COLORS = ['#e8453c', '#2f7de1', '#2fb36b', '#f39a1e', '#8b5cf6', '#14b8a6', '#ec4899', '#eab308'];
   CV.NAMES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
   // ends: 'stop' = bumpers at both ends, 'off' = carts roll off the track
-  CV.newScene = () => ({ cartSize: 0.6, ends: 'stop', tracks: [], carts: [], nextId: 1 });
+  CV.newScene = () => ({ cartSize: 0.5, ends: 'stop', tracks: [], carts: [], gates: [], nextId: 1 });
 
   CV.addTrack = (scene, props) => {
     const used = new Set(scene.tracks.map((t) => t.name));
@@ -196,5 +196,22 @@
       if (d < best.d - 1e-9) best = { d, t: t0 + tau };
     }
     return best;
+  };
+
+  // Times at which carts on the gate's track pass through it (centre crosses the beam).
+  CV.gateTimes = (scene, sim, gate) => {
+    const out = [];
+    for (const c of CV.validCarts(scene)) {
+      if (c.trackId !== gate.trackId) continue;
+      const segs = sim.segs.get(c.id);
+      for (let i = 0; i < segs.length; i++) {
+        const g = segs[i];
+        const t1 = i + 1 < segs.length ? segs[i + 1].t : sim.tEnd;
+        if (Math.abs(g.v) < EPS) continue;
+        const tc = g.t + (gate.s - g.s) / g.v;
+        if (tc >= g.t - 1e-9 && tc <= t1 + 1e-9) out.push({ t: Math.max(0, tc), id: c.id });
+      }
+    }
+    return out.sort((a, b) => a.t - b.t);
   };
 })();
