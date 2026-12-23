@@ -1,126 +1,160 @@
 // Constant Velocity Carts — model.
-// Motion is piecewise linear, so instead of stepping the simulation forward in
-// small time steps we solve for each event (collision, end of track) exactly
-// and store every cart's motion as segments.
+// Tracks are straight segments on a flat 2D table (metres, y up). Each cart rides
+// one track at constant velocity. Carts are treated as disks of diameter D for
+// collisions, so carts on crossing or nearby tracks can hit each other too.
+// Motion is piecewise linear, so every event is solved exactly (no time steps).
 (function () {
   'use strict';
   const CV = (window.CV = window.CV || {});
   const EPS = 1e-9;
-  CV.TMAX = 60; // seconds
+  const RAD = Math.PI / 180;
+  CV.TMAX = 60;
   CV.COLORS = ['#e0b04f', '#5ec8b8', '#e0566b', '#86aacb', '#b48ee0', '#7ed36f', '#f08a4b', '#d7d7d7'];
   CV.NAMES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
   // ends: 'stop' = bumpers at both ends, 'off' = carts roll off the track
-  CV.newScene = () => ({ min: 0, max: 20, trackCount: 2, cartLength: 0, ends: 'stop', carts: [], nextId: 1 });
+  CV.newScene = () => ({ cartSize: 0.6, ends: 'stop', tracks: [], carts: [], nextId: 1 });
+
+  CV.addTrack = (scene, props) => {
+    const used = new Set(scene.tracks.map((t) => t.name));
+    let n = 1;
+    while (used.has(String(n))) n++;
+    const tr = { id: scene.nextId++, name: String(n), x: 2, y: 6, angle: 0, length: 16, ...props };
+    scene.tracks.push(tr);
+    return tr;
+  };
 
   CV.addCart = (scene, props) => {
     const used = new Set(scene.carts.map((c) => c.name));
     const name = [...CV.NAMES].find((n) => !used.has(n)) || '?';
-    const used_c = new Set(scene.carts.map((c) => c.color));
-    const color = CV.COLORS.find((c) => !used_c.has(c)) || CV.COLORS[scene.carts.length % CV.COLORS.length];
-    const cart = { id: scene.nextId++, name, color, track: 0, x0: scene.min + 1, v: 1, ...props };
+    const usedC = new Set(scene.carts.map((c) => c.color));
+    const color = CV.COLORS.find((c) => !usedC.has(c)) || CV.COLORS[scene.carts.length % CV.COLORS.length];
+    const cart = { id: scene.nextId++, name, color, trackId: scene.tracks[0] && scene.tracks[0].id, s0: 1, v: 1, ...props };
     scene.carts.push(cart);
     return cart;
   };
 
-  // Problems that make the setup impossible (shown to the student).
+  CV.trackById = (scene, id) => scene.tracks.find((t) => t.id === id);
+  CV.dir = (tr) => ({ x: Math.cos(tr.angle * RAD), y: Math.sin(tr.angle * RAD) });
+  CV.pointOn = (tr, s) => ({ x: tr.x + s * Math.cos(tr.angle * RAD), y: tr.y + s * Math.sin(tr.angle * RAD) });
+  CV.trackEnd = (tr) => CV.pointOn(tr, tr.length);
+
+  // Where two track lines cross (null if parallel). sA, sB: distance along each track.
+  CV.crossing = (ta, tb) => {
+    const ua = CV.dir(ta), ub = CV.dir(tb);
+    const den = ua.x * ub.y - ua.y * ub.x;
+    if (Math.abs(den) < 1e-9) return null;
+    const dx = tb.x - ta.x, dy = tb.y - ta.y;
+    const sA = (dx * ub.y - dy * ub.x) / den;
+    const sB = (dx * ua.y - dy * ua.x) / den;
+    const p = CV.pointOn(ta, sA);
+    return { sA, sB, x: p.x, y: p.y, within: sA >= -EPS && sA <= ta.length + EPS && sB >= -EPS && sB <= tb.length + EPS };
+  };
+
+  CV.validCarts = (scene) => scene.carts.filter((c) => CV.trackById(scene, c.trackId));
+
   CV.validate = (scene) => {
     const problems = [];
-    const L = scene.cartLength;
-    for (const c of scene.carts) {
-      if (c.x0 - L / 2 < scene.min - EPS || c.x0 + L / 2 > scene.max + EPS) problems.push(`Cart ${c.name} starts off the track.`);
+    const h = scene.cartSize / 2;
+    const carts = CV.validCarts(scene);
+    for (const c of carts) {
+      const tr = CV.trackById(scene, c.trackId);
+      if (c.s0 < h - EPS || c.s0 > tr.length - h + EPS) problems.push(`Cart ${c.name} starts off the end of track ${tr.name}.`);
     }
-    for (let k = 0; k < scene.trackCount; k++) {
-      const list = scene.carts.filter((c) => c.track === k).sort((a, b) => a.x0 - b.x0);
-      for (let i = 0; i + 1 < list.length; i++) {
-        if (list[i + 1].x0 - list[i].x0 < L - EPS) problems.push(`Carts ${list[i].name} and ${list[i + 1].name} overlap.`);
+    for (let i = 0; i < carts.length; i++) {
+      for (let j = i + 1; j < carts.length; j++) {
+        const a = CV.pointOn(CV.trackById(scene, carts[i].trackId), carts[i].s0);
+        const b = CV.pointOn(CV.trackById(scene, carts[j].trackId), carts[j].s0);
+        if (Math.hypot(a.x - b.x, a.y - b.y) < scene.cartSize - 1e-6) problems.push(`Carts ${carts[i].name} and ${carts[j].name} start overlapping.`);
       }
     }
     return problems;
   };
 
+  // First time t >= 0 at which |p + w t| = D while closing in, or null.
+  function contactTime(px, py, wx, wy, D) {
+    const a = wx * wx + wy * wy;
+    if (a < EPS) return null;
+    const b = 2 * (px * wx + py * wy);
+    if (b >= 0) return null; // not approaching
+    const c = px * px + py * py - D * D;
+    if (c <= 0) return 0;    // already touching
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) return null;
+    return (-b - Math.sqrt(disc)) / (2 * a);
+  }
+
   CV.simulate = (scene) => {
-    const L = scene.cartLength;
-    const lo = scene.min + L / 2, hi = scene.max - L / 2;
+    const D = scene.cartSize, h = D / 2;
     const open = scene.ends === 'off';
-    const onTrack = (x) => x >= scene.min - EPS && x <= scene.max + EPS;
-    const carts = scene.carts
-      .filter((c) => c.track < scene.trackCount)
-      .map((c) => ({ id: c.id, name: c.name, track: c.track, x: c.x0, v: c.v, segs: [{ t: 0, x: c.x0, v: c.v }] }));
+    const carts = CV.validCarts(scene).map((c) => {
+      const tr = CV.trackById(scene, c.trackId);
+      return { id: c.id, tr, u: CV.dir(tr), s: c.s0, v: c.v, segs: [{ t: 0, s: c.s0, v: c.v }] };
+    });
+    const pos = (c) => CV.pointOn(c.tr, c.s);
+    const onTrack = (c, s) => s >= -EPS && s <= c.tr.length + EPS;
     const events = [];
     let t = 0;
 
-    for (let guard = 0; guard < 1000; guard++) {
+    for (let guard = 0; guard < 2000; guard++) {
       const cands = [];
-      for (let k = 0; k < scene.trackCount; k++) {
-        // carts never pass on a track, so only neighbours can collide
-        const list = carts.filter((c) => c.track === k).sort((a, b) => a.x - b.x || a.v - b.v);
-        for (let i = 0; i + 1 < list.length; i++) {
-          const a = list[i], b = list[i + 1];
-          const closing = a.v - b.v;
-          if (closing <= EPS) continue;
-          const dt = Math.max(0, b.x - a.x - L) / closing;
-          if (open && !onTrack(a.x + a.v * dt + L / 2)) continue; // would meet beyond the end
+      for (let i = 0; i < carts.length; i++) {
+        for (let j = i + 1; j < carts.length; j++) {
+          const a = carts[i], b = carts[j];
+          if (Math.abs(a.v) < EPS && Math.abs(b.v) < EPS) continue;
+          const pa = pos(a), pb = pos(b);
+          const dt = contactTime(pb.x - pa.x, pb.y - pa.y, b.v * b.u.x - a.v * a.u.x, b.v * b.u.y - a.v * a.u.y, D);
+          if (dt == null) continue;
+          if (open && (!onTrack(a, a.s + a.v * dt) || !onTrack(b, b.s + b.v * dt))) continue;
           cands.push({ dt, type: 'collide', a, b });
         }
       }
-      for (const c of carts) {
-        if (open) break;
-        if (c.v > EPS) cands.push({ dt: Math.max(0, (hi - c.x) / c.v), type: 'end', c, side: 1 });
-        else if (c.v < -EPS) cands.push({ dt: Math.max(0, (lo - c.x) / c.v), type: 'end', c, side: -1 });
+      if (!open) {
+        for (const c of carts) {
+          if (c.v > EPS) cands.push({ dt: Math.max(0, (c.tr.length - h - c.s) / c.v), type: 'end', c, side: 1 });
+          else if (c.v < -EPS) cands.push({ dt: Math.max(0, (h - c.s) / c.v), type: 'end', c, side: -1 });
+        }
       }
       if (!cands.length) break;
       const dt = Math.min(...cands.map((e) => e.dt));
       if (t + dt > CV.TMAX) break;
-
-      for (const c of carts) c.x += c.v * dt;
+      for (const c of carts) c.s += c.v * dt;
       t += dt;
       const changed = new Set();
       for (const e of cands) {
         if (e.dt > dt + 1e-9) continue;
         if (e.type === 'collide') {
-          events.push({ t, type: 'collide', ids: [e.a.id, e.b.id], track: e.a.track, x: e.a.x + L / 2 });
+          if (Math.abs(e.a.v) < EPS && Math.abs(e.b.v) < EPS) continue;
+          const pa = pos(e.a), pb = pos(e.b);
+          events.push({ t, type: 'collide', ids: [e.a.id, e.b.id], x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 });
           e.a.v = 0; e.b.v = 0;
           changed.add(e.a); changed.add(e.b);
         } else if (Math.abs(e.c.v) > EPS) {
-          events.push({ t, type: 'end', ids: [e.c.id], track: e.c.track, x: e.c.x, side: e.side });
+          const p = pos(e.c);
+          events.push({ t, type: 'end', ids: [e.c.id], x: p.x, y: p.y, side: e.side, trackId: e.c.tr.id });
           e.c.v = 0;
           changed.add(e.c);
         }
       }
-      for (const c of changed) c.segs.push({ t, x: c.x, v: 0 });
+      for (const c of changed) c.segs.push({ t, s: c.s, v: 0 });
     }
 
-    const moving = carts.some((c) => Math.abs(c.v) > EPS);
     const lastT = events.length ? events[events.length - 1].t : 0;
-    const segs = new Map(carts.map((c) => [c.id, c.segs]));
-    let tEnd = moving ? CV.TMAX : lastT;
-    if (open) {
-      // run until the last moving cart has rolled off
-      tEnd = lastT;
-      for (const c of carts) {
-        const sg = c.segs[c.segs.length - 1];
-        if (Math.abs(sg.v) < EPS) continue;
-        const edge = sg.v > 0 ? scene.max + L / 2 : scene.min - L / 2;
-        tEnd = Math.max(tEnd, sg.t + (edge - sg.x) / sg.v);
-      }
-      tEnd = Math.min(tEnd, CV.TMAX);
+    let tEnd = lastT;
+    for (const c of carts) {
+      const sg = c.segs[c.segs.length - 1];
+      if (Math.abs(sg.v) < EPS) continue;
+      if (!open) { tEnd = CV.TMAX; break; }
+      const edge = sg.v > 0 ? c.tr.length + h : -h; // until it has rolled off
+      tEnd = Math.max(tEnd, sg.t + (edge - sg.s) / sg.v);
     }
-    const sim = { segs, events, tEnd, L };
+    tEnd = Math.min(tEnd, CV.TMAX);
 
-    // passes between carts on different tracks
-    const byId = new Map(scene.carts.map((c) => [c.id, c]));
-    for (let i = 0; i < carts.length; i++) {
-      for (let j = i + 1; j < carts.length; j++) {
-        const a = carts[i], b = carts[j];
-        if (a.track === b.track) continue;
-        const m = firstCrossing(sim, a.id, b.id);
-        if (m && onTrack(m.x)) events.push({ t: m.t, type: 'pass', ids: [a.id, b.id], track: null, x: m.x });
-      }
-    }
-    events.sort((p, q) => p.t - q.t);
-    sim.byId = byId;
-    return sim;
+    return {
+      segs: new Map(carts.map((c) => [c.id, c.segs])),
+      tracks: new Map(carts.map((c) => [c.id, c.tr])),
+      events, tEnd, D,
+    };
   };
 
   function seg(sim, id, t) {
@@ -130,43 +164,37 @@
     while (k + 1 < s.length && s[k + 1].t <= t + EPS) k++;
     return s[k];
   }
-  CV.posAt = (sim, id, t) => { const s = seg(sim, id, t); return s ? s.x + s.v * (t - s.t) : NaN; };
-  CV.velAt = (sim, id, t) => { const s = seg(sim, id, t); return s ? s.v : NaN; };
-
-  // First time two carts (on different tracks) are at the same position.
-  function firstCrossing(sim, ida, idb) {
-    const times = [...new Set([0, ...sim.segs.get(ida).map((s) => s.t), ...sim.segs.get(idb).map((s) => s.t), sim.tEnd])]
-      .filter((t) => t <= sim.tEnd + EPS).sort((a, b) => a - b);
-    for (let i = 0; i < times.length; i++) {
-      const t0 = times[i];
-      const t1 = i + 1 < times.length ? times[i + 1] : t0;
-      const d0 = CV.posAt(sim, idb, t0) - CV.posAt(sim, ida, t0);
-      if (Math.abs(d0) < 1e-7) return { t: t0, x: CV.posAt(sim, ida, t0) };
-      const dv = CV.velAt(sim, idb, t0) - CV.velAt(sim, ida, t0);
-      if (Math.abs(dv) < EPS) continue;
-      const tr = t0 - d0 / dv;
-      if (tr > t0 && tr <= t1 + EPS) return { t: tr, x: CV.posAt(sim, ida, tr) };
-    }
-    return null;
-  }
-
-  // When and where two carts actually meet in the simulation (collide or pass), or null.
-  CV.meeting = (sim, ida, idb) => {
-    const e = sim.events.find((ev) => (ev.type === 'collide' || ev.type === 'pass') &&
-      ev.ids.includes(ida) && ev.ids.includes(idb));
-    return e ? { t: e.t, x: e.x, type: e.type } : null;
+  CV.sAt = (sim, id, t) => { const g = seg(sim, id, t); return g ? g.s + g.v * (t - g.t) : NaN; };
+  CV.velAt = (sim, id, t) => { const g = seg(sim, id, t); return g ? g.v : NaN; };
+  CV.posAt = (sim, id, t) => CV.pointOn(sim.tracks.get(id), CV.sAt(sim, id, t));
+  CV.onTrackAt = (sim, id, t) => {
+    const s = CV.sAt(sim, id, t), tr = sim.tracks.get(id);
+    return s >= -1e-6 && s <= tr.length + 1e-6;
   };
 
-  // The textbook answer: both carts keep their starting velocity forever.
-  CV.formula = (scene, a, b) => {
-    const same = a.track === b.track;
-    const sgn = Math.sign(b.x0 - a.x0) || 1;
-    const gap = same ? b.x0 - a.x0 - sgn * scene.cartLength : b.x0 - a.x0;
-    const dv = a.v - b.v;
-    if (Math.abs(dv) < EPS) return { t: Math.abs(gap) < EPS ? 0 : null, gap, dv, same, sgn };
-    const t = gap / dv;
-    if (t < -EPS) return { t: null, gap, dv, same, sgn };
-    const x = a.x0 + a.v * t + (same ? (sgn * scene.cartLength) / 2 : 0);
-    return { t: Math.max(0, t), x, gap, dv, same, sgn };
+  CV.meeting = (sim, ida, idb) => {
+    const e = sim.events.find((ev) => ev.type === 'collide' && ev.ids.includes(ida) && ev.ids.includes(idb));
+    return e ? { t: e.t, x: e.x, y: e.y } : null;
+  };
+
+  // Closest the two carts' centres get (over the whole run).
+  CV.closest = (sim, ida, idb) => {
+    const times = [...new Set([0, ...sim.segs.get(ida).map((g) => g.t), ...sim.segs.get(idb).map((g) => g.t), sim.tEnd])]
+      .filter((t) => t <= sim.tEnd + EPS).sort((a, b) => a - b);
+    let best = { d: Infinity, t: 0 };
+    for (let i = 0; i < times.length; i++) {
+      const t0 = times[i], t1 = i + 1 < times.length ? times[i + 1] : t0;
+      const pa = CV.posAt(sim, ida, t0), pb = CV.posAt(sim, idb, t0);
+      const ua = CV.dir(sim.tracks.get(ida)), ub = CV.dir(sim.tracks.get(idb));
+      const va = CV.velAt(sim, ida, t0), vb = CV.velAt(sim, idb, t0);
+      const px = pb.x - pa.x, py = pb.y - pa.y;
+      const wx = vb * ub.x - va * ua.x, wy = vb * ub.y - va * ua.y;
+      const w2 = wx * wx + wy * wy;
+      let tau = w2 > EPS ? -(px * wx + py * wy) / w2 : 0;
+      tau = Math.max(0, Math.min(t1 - t0, tau));
+      const d = Math.hypot(px + wx * tau, py + wy * tau);
+      if (d < best.d - 1e-9) best = { d, t: t0 + tau };
+    }
+    return best;
   };
 })();

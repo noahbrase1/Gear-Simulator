@@ -39,9 +39,13 @@
         </label>
       </div>
 
-      <div class="track-wrap" id="trackWrap">
-        <canvas id="trackCanvas"></canvas>
+      <div class="world-wrap" id="worldWrap">
+        <canvas id="worldCanvas"></canvas>
+        <div class="world-tools">
+          <button id="fitBtn" class="icon" title="Fit everything in view">⤢ Fit</button>
+        </div>
         <div id="lockBadge" class="lock-badge hidden">🔒 Setup locked for your prediction</div>
+        <div id="pickHint" class="pick-hint hidden">Click where you think they will collide</div>
       </div>
 
       <div class="graph-wrap">
@@ -50,7 +54,7 @@
             <button class="tab active" data-graph="x" role="tab">Position vs time</button>
             <button class="tab" data-graph="v" role="tab">Velocity vs time</button>
           </div>
-          <label class="inline check"><input type="checkbox" id="fullGraph"> Show whole graph</label>
+          <div class="graph-opts"><label class="inline check"><input type="checkbox" id="fullGraph"> Show whole graph</label><button id="graphToggle" class="icon" title="Hide or show the graph">Hide graph ▾</button></div>
         </div>
         <div class="graph-canvas" id="graphWrap"><canvas id="graphCanvas"></canvas></div>
       </div>
@@ -60,34 +64,28 @@
       <section class="card" id="setupCard">
         <h3>Setup</h3>
         <div class="grid2">
-          <label class="field">Tracks
-            <select id="trackCount"><option>1</option><option>2</option><option>3</option><option>4</option></select>
-          </label>
           <label class="field">Cart size
-            <select id="cartLength">
-              <option value="0">Point</option>
-              <option value="0.5">0.5 m long</option>
-              <option value="1">1 m long</option>
+            <select id="cartSize">
+              <option value="0.3">Small (0.3 m)</option>
+              <option value="0.6">Medium (0.6 m)</option>
+              <option value="1">Large (1 m)</option>
             </select>
           </label>
-          <label class="field">Track from (m)
-            <input type="number" id="rangeMin" step="1">
-          </label>
-          <label class="field">to (m)
-            <input type="number" id="rangeMax" step="1">
+          <label class="field">Track ends
+            <select id="ends">
+              <option value="stop">Bumpers (stop)</option>
+              <option value="off">Open (roll off)</option>
+            </select>
           </label>
         </div>
-        <label class="field">Track ends
-          <select id="ends">
-            <option value="stop">Bumpers: carts stop at the ends</option>
-            <option value="off">Open: carts roll off the ends</option>
-          </select>
-        </label>
-        <div class="cart-head"><span></span><span>Track</span><span>x₀ (m)</span><span>v (m/s)</span><span></span></div>
+        <div class="sub-head"><span>Tracks</span><button id="addTrack" class="small">+ Add track</button></div>
+        <div class="track-head"><span></span><span>start x</span><span>start y</span><span>angle °</span><span>length</span><span></span></div>
+        <div id="trackList"></div>
+        <div class="sub-head"><span>Carts</span><button id="addCart" class="small">+ Add cart</button></div>
+        <div class="cart-head"><span></span><span>track</span><span>start (m)</span><span>v (m/s)</span><span></span></div>
         <div id="cartList"></div>
-        <button id="addCart" class="small">+ Add cart</button>
         <div id="problems" class="problems"></div>
-        <p class="note">Drag a cart to move it, drag the dot on its arrow to change its velocity, or type exact values. Double-click a track to add a cart there.</p>
+        <p class="note">On the table: drag a track's middle to move it and its end dots to turn or stretch it (Shift for any angle). Drag a cart along a track, or onto another track. Drag the dot on a cart's arrow to set its velocity. Double-click empty space for a new track, or a track for a new cart.</p>
       </section>
 
       <section class="card" id="predictCard">
@@ -104,7 +102,7 @@
         <h3>Display</h3>
         <label class="check"><input type="checkbox" id="showArrows" checked> Velocity arrows (length = distance in 1 s)</label>
         <label class="check"><input type="checkbox" id="showMap"> Motion map (a dot every second)</label>
-        <label class="check"><input type="checkbox" id="pauseMeet" checked> Pause when carts meet</label>
+        <label class="check"><input type="checkbox" id="pauseMeet" checked> Pause at collisions</label>
       </section>
     </aside>
   </main>
@@ -115,19 +113,22 @@
       <p>Each cart moves at a constant velocity: the same speed in the same direction, so it covers equal distances in equal times. Positive velocity is to the right.</p>
       <h4>1. Set up</h4>
       <ul>
-        <li>Pick how many tracks you want, and add carts.</li>
-        <li>Drag a cart to set where it starts (x₀). Drag the dot on its arrow, or type a value, to set its velocity (v).</li>
-        <li>Carts on the same track crash and stop when they meet. Carts on different tracks pass each other.</li>
+        <li>Tracks lie flat on a table, seen from above. Each track measures position from 0 at its numbered end.</li>
+        <li>Drag a track to move it, or drag its end dots to change its angle and length.</li>
+        <li>Drag carts to set where they start. Drag the dot on a cart's arrow to set its velocity. Positive means away from the track's 0 end.</li>
+        <li>Carts collide when they touch, whether they're on the same track or where two tracks cross.</li>
       </ul>
       <h4>2. Predict</h4>
       <ul>
-        <li>Choose two carts. Work out when and where they will meet, enter your answer, and lock it in.</li>
+        <li>Choose two carts. Work out when they will collide, then click the table to pin where. Lock in your prediction.</li>
+        <li>Tip: for crossing tracks, work out how long each cart takes to reach the crossing.</li>
       </ul>
       <h4>3. Test</h4>
       <ul>
-        <li>Press Play. The simulation pauses when they meet and compares your prediction with what happened.</li>
-        <li>On the position–time graph, the carts meet where their lines cross.</li>
+        <li>Press Play. The simulation pauses at the collision and compares your prediction with what happened.</li>
       </ul>
+      <h4>Moving around</h4>
+      <p>Scroll to zoom. Drag empty space to pan. Press Fit to see everything.</p>
       <h4>Keys</h4>
       <p><kbd>Space</kbd> play/pause · <kbd>R</kbd> reset · <kbd>←</kbd> <kbd>→</kbd> step 0.1 s</p>
       <button data-close="1" class="primary">Got it</button>
