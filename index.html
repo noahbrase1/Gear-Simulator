@@ -3,77 +3,40 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gear Simulator</title>
-  <link rel="stylesheet" href="css/style.css">
+  <title>Science Simulations</title>
+  <meta name="description" content="Interactive physics simulations you can build, run and experiment with in your browser.">
+  <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><span class="logo">⚙</span> Gear Simulator</div>
-    <div class="controls">
-      <button id="playBtn">⏸ Pause</button>
-      <button id="resetBtn" title="Go back to the scene as it was after your last edit">↺ Reset</button>
-      <label class="inline">Speed
-        <select id="timeScale">
-          <option value="0.25">¼×</option>
-          <option value="0.5">½×</option>
-          <option value="1" selected>1×</option>
-          <option value="2">2×</option>
-          <option value="4">4×</option>
-        </select>
-      </label>
-      <select id="presetSelect"><option value="">Load a preset…</option></select>
-      <button id="clearBtn">Clear</button>
-      <button id="helpBtn" title="Help">?</button>
-    </div>
+  <header class="site-header">
+    <a class="wordmark" href="index.html"><span class="mark">◎</span> Science Simulations</a>
+    <nav><a href="#simulations">Simulations</a><a href="#about">About</a></nav>
   </header>
 
   <main>
-    <nav class="toolbar">
-      <button class="tool active" data-tool="select" title="Select / move (V)"><span class="ico">↖</span>Select</button>
-      <button class="tool" data-tool="gear" title="Add gear (G)"><span class="ico">⚙</span>Gear</button>
-      <button class="tool" data-tool="motor" title="Add motor (M)"><span class="ico motor">M</span>Motor</button>
-      <button class="tool" data-tool="force" title="Apply force (F)"><span class="ico force">➚</span>Force</button>
-      <button class="tool" data-tool="weight" title="Hang weight (W)"><span class="ico">▣</span>Weight</button>
-      <button class="tool" data-tool="brake" title="Add brake (B)"><span class="ico brake">▬</span>Brake</button>
-      <button class="tool" data-tool="delete" title="Delete (X)"><span class="ico">✕</span>Delete</button>
-    </nav>
+    <section class="hero">
+      <h1>Physics you can play with.</h1>
+      <p>Interactive simulations that run in your browser. Build something, push it, change a number, and see what happens.</p>
+      <a class="cta" href="#simulations">Browse simulations ↓</a>
+    </section>
 
-    <div class="stage" id="stage">
-      <canvas id="canvas"></canvas>
-      <div id="hud"></div>
-      <div id="toolHint" class="tool-hint"></div>
-    </div>
+    <section id="simulations" class="sims">
+      <div class="section-head">
+        <h2>Simulations</h2>
+        <div class="filters" id="filters" role="tablist" aria-label="Filter by subject"></div>
+      </div>
+      <div class="grid" id="grid"></div>
+    </section>
 
-    <aside class="panel" id="panel"></aside>
+    <section id="about" class="about">
+      <h2>About</h2>
+      <p>Each simulation runs on real equations with real units, so what you see on screen is how the physics actually behaves. There's nothing to install, and your work saves in your browser.</p>
+    </section>
   </main>
 
-  <div id="help" class="modal hidden">
-    <div class="modal-box">
-      <h2>Gear Simulator</h2>
-      <p>Build gear trains, drive them with motors and forces, and see how they move loads.</p>
-      <h4>Tools</h4>
-      <ul>
-        <li><b>Gear (G)</b>: click to place. Drop it near another gear and it snaps so the teeth mesh. Drop it on a gear's centre to put both on one axle (a compound gear).</li>
-        <li><b>Motor (M)</b>: drives a gear with a set torque, up to a set free speed, clockwise or counter-clockwise.</li>
-        <li><b>Force (F)</b>: press on a gear and drag to push in any direction. The turning effect is the force times its distance from the axle.</li>
-        <li><b>Weight (W)</b>: hangs a load on a rope wound around a gear. Click the left or right half of the gear to pick the side.</li>
-        <li><b>Brake (B)</b>: friction that resists motion, up to a set torque.</li>
-      </ul>
-      <h4>Things to notice</h4>
-      <ul>
-        <li>Meshed gears turn in opposite directions. A small gear driving a big one trades speed for torque.</li>
-        <li>An odd loop of meshed gears jams.</li>
-        <li>If the load is too heavy, the motor stalls. Gear it down and try again.</li>
-      </ul>
-      <h4>Controls</h4>
-      <p>Drag empty space (or right-drag) to pan, scroll to zoom. <kbd>Space</kbd> play/pause · <kbd>Del</kbd> delete selected · <kbd>[</kbd> <kbd>]</kbd> gear size · <kbd>Esc</kbd> deselect.</p>
-      <button data-close="1" class="primary">Got it</button>
-    </div>
-  </div>
+  <footer class="site-footer">Science Simulations</footer>
 
-  <script src="js/sim.js"></script>
-  <script src="js/render.js"></script>
-  <script src="js/presets.js"></script>
-  <script src="js/main.js"></script>
+  <script src="assets/simulations.js"></script>
+  <script src="assets/home.js"></script>
 </body>
 </html>

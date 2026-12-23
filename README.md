@@ -1,35 +1,53 @@
-# Gear Simulator
+# Science Simulations
 
-A browser-based sandbox for building gear trains and seeing how they move loads.
+Interactive physics simulations that run in the browser. It's a static site with no build step.
 
-- Place gears of any size (8–100 teeth). They snap together so the teeth mesh, or onto a shared axle to make compound gears.
-- Drive gears with **motors** (stall torque, free speed, direction) or with **push forces** that you aim in any direction.
-- Hang **weights** on ropes wound around gears, and add **brakes** that resist motion.
-- The physics is a real rigid-body simulation in SI units. Speeds follow the tooth ratios, torque is multiplied through the train, motors stall under heavy loads, and odd loops of gears jam.
+## Simulations
 
-## Running
+| Simulation | Folder |
+| --- | --- |
+| Gear Simulator: gear trains, motors, forces and loads | `simulations/gears/` |
 
-Open `index.html` in a browser. There is no build step and nothing to install.
+## Layout
 
-If you'd rather serve it:
+```
+index.html               Homepage
+assets/
+  site.css               Homepage styles
+  simulations.js         List of simulations shown on the homepage
+  home.js                Builds the homepage cards and their artwork
+simulations/
+  gears/                 Gear Simulator (index.html, css/, js/)
+```
+
+## Adding a simulation
+
+1. Create `simulations/<name>/index.html`. Give it a header link back to `../../index.html`.
+2. Add an entry to `assets/simulations.js` with a title, link, subject, description and tags.
+3. Optionally, add card artwork as a new function in the `ART` object in `assets/home.js`, and set `art` on the entry to that function's name.
+
+## Running locally
+
+Open `index.html` in a browser, or serve the folder:
 
 ```sh
 python3 -m http.server 8000   # then visit http://localhost:8000
 ```
 
-## Project layout
+## Deploying to Cloudflare Pages
 
-| File | Purpose |
-| --- | --- |
-| `index.html` | Page layout, toolbar, help dialog |
-| `css/style.css` | Styles |
-| `js/sim.js` | Model and physics: meshing, gear-train ratios, jam detection, integration |
-| `js/render.js` | Canvas drawing of gears, motors, forces, weights |
-| `js/presets.js` | Example scenes |
-| `js/main.js` | Tools, mouse/keyboard input, side panel, main loop, saving |
+The site is plain static files, so it needs no build settings.
 
-The scene autosaves to the browser's localStorage.
+**Git integration (recommended).** Each push to `main` deploys automatically.
 
-## How the physics works
+1. In the Cloudflare dashboard, go to **Workers & Pages → Create → Pages → Connect to Git**.
+2. Pick this repository.
+3. Framework preset: **None**. Build command: *(leave empty)*. Build output directory: `/`.
+4. Deploy. The site is served at `<project>.pages.dev`. You can add a custom domain under **Custom domains**.
 
-Every connected gear train has one degree of freedom. Each gear gets a speed ratio `k` relative to the train's first gear: `−teeth_a / teeth_b` across a mesh, and the same ratio across a shared axle. Torques and inertias are referred to that first gear (`T = Σ k·τ`, `I = Σ k²·I`), and the train is integrated as a single body. Motors follow a linear DC-motor torque–speed curve. Brakes and bearings add friction. If a loop of gears gives one gear two different ratios, the train is jammed.
+**Direct upload from the command line.** This needs Node 20 or later.
+
+```sh
+npx wrangler login
+npx wrangler pages deploy . --project-name science-simulations
+```
