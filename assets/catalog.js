@@ -23,7 +23,15 @@ window.CATALOG = [
       'Oscillations',
       'Waves and sound',
     ],
-    simulations: [],
+    simulations: [
+      {
+        title: 'Constant Velocity Carts',
+        href: 'constant-velocity/index.html',
+        topic: 'Kinematics',
+        description: 'Set up carts on tracks at different velocities, predict when and where they will collide or pass, then run it and check against position–time graphs.',
+        tags: ['Constant velocity', 'Position–time graphs', 'Predicting collisions', 'Motion maps'],
+      },
+    ],
   },
   {
     id: 'chemistry',
